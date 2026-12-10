@@ -178,6 +178,34 @@ class MainActivity : Activity() {
 
     private fun openZipPicker() {
         if (loading) return
+        worker.execute {
+            try {
+                val saved = MidiZipLibrary.listStored(applicationContext)
+                runOnUiThread {
+                    if (saved.isEmpty()) {
+                        launchZipPicker()
+                    } else {
+                        val labels = saved.map { "\${it.getName()}  •  \${it.getSongCount()} songs" }.toMutableList()
+                        labels.add("＋ Import another ZIP library")
+                        AlertDialog.Builder(this)
+                            .setTitle("Offline MIDI libraries")
+                            .setItems(labels.toTypedArray()) { _, which ->
+                                if (which == saved.size) launchZipPicker() else openSavedZip(saved[which])
+                            }
+                            .setNegativeButton("Close", null)
+                            .show()
+                    }
+                }
+            } catch (error: Throwable) {
+                runOnUiThread {
+                    statusView?.text = "Could not read saved libraries: \${error.message ?: error.javaClass.simpleName}"
+                    launchZipPicker()
+                }
+            }
+        }
+    }
+
+    private fun launchZipPicker() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "application/zip"
@@ -186,28 +214,61 @@ class MainActivity : Activity() {
         startActivityForResult(intent, REQUEST_OPEN_ZIP)
     }
 
-    private fun loadZip(uri: Uri) {
+    private fun openSavedZip(archive: MidiZipLibrary.StoredArchive) {
         loading = true
-        statusView?.text = "Opening ZIP library…"
+        statusView?.text = "Opening saved library…"
         worker.execute {
             try {
-                val opened = MidiZipLibrary.open(applicationContext, uri)
+                val opened = MidiZipLibrary.openStored(archive)
                 runOnUiThread {
                     zipLibrary?.close()
                     zipLibrary = opened
                     loading = false
-                    val entries = opened.getEntries()
-                    statusView?.text = "ZIP library ready: ${entries.size} MIDI songs"
-                    if (entries.isEmpty()) return@runOnUiThread
-                    val labels = entries.map { it.getPath() }.toTypedArray()
-                    AlertDialog.Builder(this).setTitle("Choose a MIDI song").setItems(labels) { _, which ->
-                        if (which in entries.indices) loadZipSong(opened, entries[which])
-                    }.setNegativeButton("Close", null).show()
+                    statusView?.text = "Offline library ready: \${opened.getEntries().size} MIDI songs"
+                    showZipSongs(opened)
                 }
             } catch (error: Throwable) {
                 runOnUiThread {
                     loading = false
-                    statusView?.text = "Could not open ZIP: ${error.message ?: error.javaClass.simpleName}"
+                    statusView?.text = "Could not open saved library: \${error.message ?: error.javaClass.simpleName}"
+                }
+            }
+        }
+    }
+
+    private fun showZipSongs(library: MidiZipLibrary) {
+        val entries = library.getEntries()
+        if (entries.isEmpty()) {
+            statusView?.text = "No .mid, .midi, or .kar files found in this ZIP."
+            return
+        }
+        val labels = entries.map { "\${it.getPath()}  •  \${(it.getSize() + 1023L) / 1024L} KB" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Choose a MIDI song (\${entries.size})")
+            .setItems(labels) { _, which ->
+                if (which in entries.indices) loadZipSong(library, entries[which])
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun loadZip(uri: Uri) {
+        loading = true
+        statusView?.text = "Importing ZIP library into offline storage…"
+        worker.execute {
+            try {
+                val opened = MidiZipLibrary.importPersistent(applicationContext, uri)
+                runOnUiThread {
+                    zipLibrary?.close()
+                    zipLibrary = opened
+                    loading = false
+                    statusView?.text = "Saved offline: \${opened.getEntries().size} MIDI songs"
+                    showZipSongs(opened)
+                }
+            } catch (error: Throwable) {
+                runOnUiThread {
+                    loading = false
+                    statusView?.text = "Could not import ZIP: \${error.message ?: error.javaClass.simpleName}"
                 }
             }
         }
@@ -221,7 +282,10 @@ class MainActivity : Activity() {
         worker.execute {
             try {
                 val parsed = MidiParser.INSTANCE.parse(library.read(entry), true)
-                val player = engine ?: SynthEngine(applicationContext).also { engine = it }
+                val player = engine ?: SynthEngine(applicationContext).also { created ->
+                    created.setOnEnded { runOnUiThread { playButton?.text = "Play" } }
+                    engine = created
+                }
                 player.loadSong(parsed)
                 currentSong = parsed
                 runOnUiThread {
