@@ -15,6 +15,8 @@ jobs:
     steps:
       - name: Checkout MidiFlux
         uses: actions/checkout@v4
+        with:
+          ref: main
       - name: Download and verify original source archive
         env:
           SOURCE_TOKEN: ${{ secrets.MIDIOKE_SOURCE_READ_TOKEN }}
