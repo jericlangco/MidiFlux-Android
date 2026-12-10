@@ -34,7 +34,30 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/source
-          unzip -q /tmp/all-files.zip 'sources/com/midioke/app/midi/*.java' 'sources/com/midioke/app/audio/*.java' -d /tmp/source
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+
+          archive = zipfile.ZipFile("/tmp/all-files.zip")
+          destination = Path("/tmp/source")
+          prefixes = (
+              "sources/com/midioke/app/midi/",
+              "sources/com/midioke/app/audio/",
+          )
+          selected = [
+              item for item in archive.infolist()
+              if item.filename.endswith(".java")
+              and item.filename.startswith(prefixes)
+              and not item.is_dir()
+          ]
+          if len(selected) < 40:
+              raise SystemExit(f"Expected at least 40 Java files, found {len(selected)}")
+          for item in selected:
+              target = destination / item.filename
+              target.parent.mkdir(parents=True, exist_ok=True)
+              target.write_bytes(archive.read(item))
+          print(f"Extracted {len(selected)} original Java reference files.")
+          PY
           mkdir -p reference/original-v3.4.2
           cp -R /tmp/source/sources/com reference/original-v3.4.2/
           find reference/original-v3.4.2 -type f -name '*.java' | sort > /tmp/source-files.txt
