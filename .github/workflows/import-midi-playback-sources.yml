@@ -33,12 +33,14 @@ jobs:
       - name: Extract only MIDI parser and audio reference sources
         run: |
           set -euo pipefail
-          mkdir -p /tmp/source
+          mkdir -p /tmp/source /tmp/midiflux-outer
+          unzip -q /tmp/all-files.zip -d /tmp/midiflux-outer
+          test -s /tmp/midiflux-outer/MidiOke-v3.4.2-sources.zip
           python3 - <<'PY'
           import zipfile
           from pathlib import Path
 
-          archive = zipfile.ZipFile("/tmp/all-files.zip")
+          archive = zipfile.ZipFile("/tmp/midiflux-outer/MidiOke-v3.4.2-sources.zip")
           destination = Path("/tmp/source")
           prefixes = (
               "sources/com/midioke/app/midi/",
