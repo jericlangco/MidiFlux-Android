@@ -185,7 +185,7 @@ class MainActivity : Activity() {
                     if (saved.isEmpty()) {
                         launchZipPicker()
                     } else {
-                        val labels = saved.map { "\${it.getName()}  •  \${it.getSongCount()} songs" }.toMutableList()
+                        val labels = saved.map { "${it.getName()}  •  ${it.getSongCount()} songs" }.toMutableList()
                         labels.add("＋ Import another ZIP library")
                         AlertDialog.Builder(this)
                             .setTitle("Offline MIDI libraries")
@@ -198,7 +198,7 @@ class MainActivity : Activity() {
                 }
             } catch (error: Throwable) {
                 runOnUiThread {
-                    statusView?.text = "Could not read saved libraries: \${error.message ?: error.javaClass.simpleName}"
+                    statusView?.text = "Could not read saved libraries: ${error.message ?: error.javaClass.simpleName}"
                     launchZipPicker()
                 }
             }
@@ -224,13 +224,13 @@ class MainActivity : Activity() {
                     zipLibrary?.close()
                     zipLibrary = opened
                     loading = false
-                    statusView?.text = "Offline library ready: \${opened.getEntries().size} MIDI songs"
+                    statusView?.text = "Offline library ready: ${opened.getEntries().size} MIDI songs"
                     showZipSongs(opened)
                 }
             } catch (error: Throwable) {
                 runOnUiThread {
                     loading = false
-                    statusView?.text = "Could not open saved library: \${error.message ?: error.javaClass.simpleName}"
+                    statusView?.text = "Could not open saved library: ${error.message ?: error.javaClass.simpleName}"
                 }
             }
         }
@@ -242,9 +242,9 @@ class MainActivity : Activity() {
             statusView?.text = "No .mid, .midi, or .kar files found in this ZIP."
             return
         }
-        val labels = entries.map { "\${it.getPath()}  •  \${(it.getSize() + 1023L) / 1024L} KB" }.toTypedArray()
+        val labels = entries.map { "${it.getPath()}  •  ${(it.getSize() + 1023L) / 1024L} KB" }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("Choose a MIDI song (\${entries.size})")
+            .setTitle("Choose a MIDI song (${entries.size})")
             .setItems(labels) { _, which ->
                 if (which in entries.indices) loadZipSong(library, entries[which])
             }
@@ -262,13 +262,13 @@ class MainActivity : Activity() {
                     zipLibrary?.close()
                     zipLibrary = opened
                     loading = false
-                    statusView?.text = "Saved offline: \${opened.getEntries().size} MIDI songs"
+                    statusView?.text = "Saved offline: ${opened.getEntries().size} MIDI songs"
                     showZipSongs(opened)
                 }
             } catch (error: Throwable) {
                 runOnUiThread {
                     loading = false
-                    statusView?.text = "Could not import ZIP: \${error.message ?: error.javaClass.simpleName}"
+                    statusView?.text = "Could not import ZIP: ${error.message ?: error.javaClass.simpleName}"
                 }
             }
         }
