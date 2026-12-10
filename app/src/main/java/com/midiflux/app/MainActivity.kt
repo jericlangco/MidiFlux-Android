@@ -8,12 +8,20 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import com.midiflux.app.MidiLibraryDownloadWorker
 import com.midioke.app.audio.SynthEngine
 import com.midioke.app.midi.MidiParser
 import com.midioke.app.midi.MidiZipLibrary
@@ -103,6 +111,10 @@ class MainActivity : Activity() {
             text = "Open ZIP song library"
             setOnClickListener { openZipPicker() }
         }
+        val onlineButton = Button(this).apply {
+            text = "Download online MIDI library"
+            setOnClickListener { showOnlineLibraryDialog() }
+        }
         playButton = Button(this).apply {
             text = "Play"
             isEnabled = false
@@ -147,12 +159,14 @@ class MainActivity : Activity() {
         root.addView(songView)
         root.addView(openButton)
         root.addView(zipButton)
+        root.addView(onlineButton)
         root.addView(playButton)
         root.addView(seekBar)
         root.addView(timeView)
         setContentView(root)
 
         handler.post(progressUpdater)
+        observeOnlineLibraryDownload()
     }
 
     private fun openMidiPicker() {
@@ -356,6 +370,74 @@ class MainActivity : Activity() {
         } catch (error: Throwable) {
             statusView?.text = "Playback error: ${error.message ?: error.javaClass.simpleName}"
         }
+    }
+
+    private fun showOnlineLibraryDialog() {
+        val savedUrl = getSharedPreferences("midiflux_settings", MODE_PRIVATE)
+            .getString("library_manifest_url", "") ?: ""
+        val field = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            hint = "https://…/manifest.json"
+            setSingleLine(true)
+            setText(savedUrl)
+            setSelection(text.length)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Online MIDI library")
+            .setMessage("Enter the public HTTPS manifest URL for your MidiFlux library.")
+            .setView(field)
+            .setPositiveButton("Download") { _, _ ->
+                val address = field.text.toString().trim()
+                if (!address.startsWith("https://")) {
+                    statusView?.text = "Please enter a valid HTTPS manifest URL."
+                } else {
+                    getSharedPreferences("midiflux_settings", MODE_PRIVATE)
+                        .edit().putString("library_manifest_url", address).apply()
+                    startOnlineLibraryDownload(address)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun startOnlineLibraryDownload(address: String) {
+        val input = Data.Builder()
+            .putString(MidiLibraryDownloadWorker.KEY_MANIFEST_URL, address)
+            .build()
+        val request = OneTimeWorkRequestBuilder<MidiLibraryDownloadWorker>()
+            .setInputData(input)
+            .build()
+        WorkManager.getInstance(applicationContext).enqueueUniqueWork(
+            "midiflux-online-library",
+            ExistingWorkPolicy.REPLACE,
+            request
+        )
+        statusView?.text = "Starting online MIDI library download…"
+    }
+
+    private fun observeOnlineLibraryDownload() {
+        WorkManager.getInstance(applicationContext)
+            .getWorkInfosForUniqueWorkLiveData("midiflux-online-library")
+            .observe(this) { infos ->
+                val info = infos?.firstOrNull() ?: return@observe
+                val progress = info.progress.getInt(MidiLibraryDownloadWorker.KEY_PROGRESS, 0)
+                val message = info.progress.getString(MidiLibraryDownloadWorker.KEY_STATUS)
+                when (info.state) {
+                    WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING, WorkInfo.State.BLOCKED -> {
+                        statusView?.text = if (info.state == WorkInfo.State.RUNNING) {
+                            "${message ?: "Downloading MIDI library"} • $progress%"
+                        } else "Online library download queued…"
+                    }
+                    WorkInfo.State.SUCCEEDED -> {
+                        statusView?.text = "Online library downloaded, verified, and saved offline."
+                    }
+                    WorkInfo.State.FAILED -> {
+                        statusView?.text = info.outputData.getString(MidiLibraryDownloadWorker.KEY_STATUS)
+                            ?: "Online library download failed. Existing offline library was kept."
+                    }
+                    WorkInfo.State.CANCELLED -> statusView?.text = "Online library download cancelled."
+                }
+            }
     }
 
     private fun formatTime(milliseconds: Long): String {
