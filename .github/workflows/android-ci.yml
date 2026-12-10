@@ -43,47 +43,35 @@ jobs:
 
       - name: Install Android build components
         run: |
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Download FluidSynth Android libraries
-        run: |
-          curl --fail --location --retry 3 --output /tmp/fluidsynth-android24.zip \
-            https://github.com/FluidSynth/fluidsynth/releases/download/v2.6.3/fluidsynth-v2.6.3-android24.zip
-          echo "FluidSynth v2.6.3 archive contents:"
-          unzip -l /tmp/fluidsynth-android24.zip | head -n 100
-          mkdir -p app/src/main/cpp/third_party/fluidsynth
-          unzip -q /tmp/fluidsynth-android24.zip -d app/src/main/cpp/third_party/fluidsynth
-          echo "Extracted FluidSynth files:"
-          find app/src/main/cpp/third_party/fluidsynth -maxdepth 5 -type f | sort | head -n 160
-
-      - name: Package FluidSynth native libraries
+      - name: Verify recovered native assets
         run: |
           set -euo pipefail
-          for ABI in arm64-v8a armeabi-v7a; do
-            mkdir -p "app/src/main/jniLibs/$ABI"
-            cp app/src/main/cpp/third_party/fluidsynth/lib/"$ABI"/*.so "app/src/main/jniLibs/$ABI/"
-            test -f "app/src/main/jniLibs/$ABI/libfluidsynth.so"
-            echo "Packaged libraries for $ABI:"
-            ls -lh "app/src/main/jniLibs/$ABI"
-          done
+          test -s app/src/main/jniLibs/arm64-v8a/libmidioke.so
+          test -s app/src/main/jniLibs/armeabi-v7a/libmidioke.so
+          test -s app/src/main/assets/soundfonts/Classic_Karaoke.sf2
+          sha256sum \
+            app/src/main/jniLibs/arm64-v8a/libmidioke.so \
+            app/src/main/jniLibs/armeabi-v7a/libmidioke.so \
+            app/src/main/assets/soundfonts/Classic_Karaoke.sf2
 
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
-      - name: Verify native libraries inside APK
+      - name: Verify original engine and SoundFont inside APK
         run: |
           set -euo pipefail
           APK="app/build/outputs/apk/debug/app-debug.apk"
           for ABI in arm64-v8a armeabi-v7a; do
-            for LIB in libfluidsynth.so libmidiflux.so; do
-              ENTRY="lib/$ABI/$LIB"
-              unzip -Z1 "$APK" | grep -Fx "$ENTRY"
-            done
+            unzip -Z1 "$APK" | grep -Fx "lib/$ABI/libmidioke.so"
           done
+          unzip -Z1 "$APK" | grep -Fx "assets/soundfonts/Classic_Karaoke.sf2"
+          unzip -Z1 "$APK" | grep -Fx "classes.dex"
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: MidiFlux-debug
+          name: MidiFlux-native-engine-smoke-test
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
