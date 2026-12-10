@@ -1,0 +1,61 @@
+name: Import original MidiOke playback assets
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "docs/MIDIOKE-NATIVE-PLAYBACK-COMPATIBILITY.md"
+
+permissions:
+  contents: write
+
+jobs:
+  import-native-assets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out MidiFlux
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Download verified recovered source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 \
+            "https://github.com/jericlangco/Other-Karaoke-MIDI-Files/releases/download/midi-files-v1.0/all-files.zip" \
+            -o /tmp/all-files.zip
+          echo "892701de25340e02c7e1521dfe52be5d6d58b6ea8e7d10471d3d477b8d318320  /tmp/all-files.zip" | sha256sum -c -
+
+      - name: Extract only the original native playback assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/midiflux-import /tmp/midiflux-source
+          unzip -q /tmp/all-files.zip -d /tmp/midiflux-import
+          unzip -q /tmp/midiflux-import/MidiOke-v3.4.2-sources.zip -d /tmp/midiflux-source
+
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          mkdir -p app/src/main/jniLibs/armeabi-v7a
+          mkdir -p app/src/main/assets/soundfonts
+
+          install -m 0644 /tmp/midiflux-source/resources/lib/arm64-v8a/libmidioke.so app/src/main/jniLibs/arm64-v8a/libmidioke.so
+          install -m 0644 /tmp/midiflux-source/resources/lib/armeabi-v7a/libmidioke.so app/src/main/jniLibs/armeabi-v7a/libmidioke.so
+          install -m 0644 /tmp/midiflux-source/resources/assets/soundfonts/Classic_Karaoke.sf2 app/src/main/assets/soundfonts/Classic_Karaoke.sf2
+
+          echo "Imported asset checksums:"
+          sha256sum app/src/main/jniLibs/*/libmidioke.so app/src/main/assets/soundfonts/Classic_Karaoke.sf2
+
+      - name: Commit original engine assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src/main/jniLibs app/src/main/assets/soundfonts
+          if git diff --cached --quiet; then
+            echo "Native playback assets are already up to date."
+            exit 0
+          fi
+          git commit -m "chore: import original MidiOke native playback assets"
+          git push origin HEAD:main
