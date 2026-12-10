@@ -80,19 +80,4 @@ public final /* data */ class C2960Sy {
         this.charEnd = i2;
     }
 
-    public final int getCharEnd() {
-        return this.charEnd;
-    }
-
-    public final int getCharStart() {
-        return this.charStart;
-    }
-
-    public final long getEndMs() {
-        return this.endMs;
-    }
-
-    public final long getStartMs() {
-        return this.startMs;
-    }
 }
