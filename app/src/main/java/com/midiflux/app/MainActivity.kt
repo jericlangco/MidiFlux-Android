@@ -1,6 +1,7 @@
 package com.midiflux.app
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -15,6 +16,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import com.midioke.app.audio.SynthEngine
 import com.midioke.app.midi.MidiParser
+import com.midioke.app.midi.MidiZipLibrary
 import com.midioke.app.midi.ParsedSong
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -25,6 +27,7 @@ class MainActivity : Activity() {
 
     private var engine: SynthEngine? = null
     private var currentSong: ParsedSong? = null
+    private var zipLibrary: MidiZipLibrary? = null
     private var statusView: TextView? = null
     private var songView: TextView? = null
     private var playButton: Button? = null
@@ -96,6 +99,10 @@ class MainActivity : Activity() {
             text = "Open MIDI file"
             setOnClickListener { openMidiPicker() }
         }
+        val zipButton = Button(this).apply {
+            text = "Open ZIP song library"
+            setOnClickListener { openZipPicker() }
+        }
         playButton = Button(this).apply {
             text = "Play"
             isEnabled = false
@@ -139,6 +146,7 @@ class MainActivity : Activity() {
         root.addView(statusView)
         root.addView(songView)
         root.addView(openButton)
+        root.addView(zipButton)
         root.addView(playButton)
         root.addView(seekBar)
         root.addView(timeView)
@@ -162,11 +170,78 @@ class MainActivity : Activity() {
     @Deprecated("Uses the platform document picker for compatibility with the minimum Android version")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_OPEN_MIDI || resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
-        loadMidi(uri)
+        if (requestCode == REQUEST_OPEN_MIDI) loadMidi(uri)
+        if (requestCode == REQUEST_OPEN_ZIP) loadZip(uri)
     }
 
+    private fun openZipPicker() {
+        if (loading) return
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/zip"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+        }
+        startActivityForResult(intent, REQUEST_OPEN_ZIP)
+    }
+
+    private fun loadZip(uri: Uri) {
+        loading = true
+        statusView?.text = "Opening ZIP library…"
+        worker.execute {
+            try {
+                val opened = MidiZipLibrary.open(applicationContext, uri)
+                runOnUiThread {
+                    zipLibrary?.close()
+                    zipLibrary = opened
+                    loading = false
+                    val entries = opened.getEntries()
+                    statusView?.text = "ZIP library ready: ${entries.size} MIDI songs"
+                    if (entries.isEmpty()) return@runOnUiThread
+                    val labels = entries.map { it.getPath() }.toTypedArray()
+                    AlertDialog.Builder(this).setTitle("Choose a MIDI song").setItems(labels) { _, which ->
+                        if (which in entries.indices) loadZipSong(opened, entries[which])
+                    }.setNegativeButton("Close", null).show()
+                }
+            } catch (error: Throwable) {
+                runOnUiThread {
+                    loading = false
+                    statusView?.text = "Could not open ZIP: ${error.message ?: error.javaClass.simpleName}"
+                }
+            }
+        }
+    }
+
+    private fun loadZipSong(library: MidiZipLibrary, entry: MidiZipLibrary.Entry) {
+        if (loading) return
+        loading = true
+        statusView?.text = "Reading ${entry.getName()}…"
+        playButton?.isEnabled = false
+        worker.execute {
+            try {
+                val parsed = MidiParser.INSTANCE.parse(library.read(entry), true)
+                val player = engine ?: SynthEngine(applicationContext).also { engine = it }
+                player.loadSong(parsed)
+                currentSong = parsed
+                runOnUiThread {
+                    loading = false
+                    songView?.text = "${parsed.getTitle()}\n${parsed.getArtist()}"
+                    statusView?.text = "Loaded from ZIP: ${entry.getName()}"
+                    playButton?.isEnabled = true
+                    playButton?.text = "Play"
+                    seekBar?.isEnabled = true
+                    seekBar?.progress = 0
+                    timeView?.text = "00:00 / ${formatTime(parsed.getDurationMs())}"
+                }
+            } catch (error: Throwable) {
+                runOnUiThread {
+                    loading = false
+                    statusView?.text = "Could not load ZIP song: ${error.message ?: error.javaClass.simpleName}"
+                }
+            }
+        }
+    }
     private fun loadMidi(uri: Uri) {
         loading = true
         statusView?.text = "Reading and analyzing MIDI file…"
@@ -227,6 +302,8 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacks(progressUpdater)
         engine?.release()
+        zipLibrary?.close()
+        zipLibrary = null
         engine = null
         worker.shutdownNow()
         super.onDestroy()
@@ -234,5 +311,6 @@ class MainActivity : Activity() {
 
     private companion object {
         const val REQUEST_OPEN_MIDI = 7104
+        const val REQUEST_OPEN_ZIP = 7105
     }
 }
