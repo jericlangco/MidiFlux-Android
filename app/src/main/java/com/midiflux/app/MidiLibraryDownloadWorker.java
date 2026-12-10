@@ -118,6 +118,7 @@ public final class MidiLibraryDownloadWorker extends Worker {
                 byte[] buffer = new byte[65536];
                 long total = 0;
                 int count;
+                int lastReportedProgress = -1;
                 while ((count = input.read(buffer)) != -1) {
                     if (isStopped()) throw new InterruptedException("Download cancelled.");
                     total += count;
