@@ -54,7 +54,8 @@ class MainActivity : Activity() {
         setContentView(root)
 
         status.text = try {
-            // Load FluidSynth before MidiFlux because libmidiflux.so depends on it.\n            System.loadLibrary("fluidsynth")\n            System.loadLibrary("midiflux")
+            System.loadLibrary("fluidsynth")
+            System.loadLibrary("midiflux")
             nativeLoaded = true
             nativeEngineStatus()
         } catch (error: Throwable) {
