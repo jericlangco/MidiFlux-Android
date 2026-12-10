@@ -10,11 +10,17 @@ import android.widget.TextView
 class MainActivity : Activity() {
 
     private external fun nativeEngineStatus(): String
+    private external fun nativeShutdown()
 
     companion object {
         init {
             System.loadLibrary("midiflux")
         }
+    }
+
+    override fun onDestroy() {
+        nativeShutdown()
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
