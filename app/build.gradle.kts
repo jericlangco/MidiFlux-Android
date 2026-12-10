@@ -33,4 +33,5 @@ dependencies {
     implementation("net.lingala.zip4j:zip4j:2.11.5")
     implementation("org.fusesource.jansi:jansi:2.4.1")
     implementation("org.slf4j:slf4j-api:2.0.16")
+    testImplementation("junit:junit:4.13.2")
 }
