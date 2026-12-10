@@ -43,7 +43,7 @@ jobs:
 
       - name: Download FluidSynth Android libraries
         run: |
-          curl --fail --location --retry 3 --output /tmp/fluidsynth-android24.zip \\
+          curl --fail --location --retry 3 --output /tmp/fluidsynth-android24.zip \
             https://github.com/FluidSynth/fluidsynth/releases/download/v2.6.3/fluidsynth-v2.6.3-android24.zip
           echo "FluidSynth v2.6.3 archive contents:"
           unzip -l /tmp/fluidsynth-android24.zip | head -n 100
