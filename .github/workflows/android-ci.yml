@@ -52,6 +52,17 @@ jobs:
           echo "Extracted FluidSynth files:"
           find app/src/main/cpp/third_party/fluidsynth -maxdepth 5 -type f | sort | head -n 160
 
+      - name: Package FluidSynth native libraries
+        run: |
+          set -euo pipefail
+          for ABI in arm64-v8a armeabi-v7a; do
+            mkdir -p "app/src/main/jniLibs/$ABI"
+            cp app/src/main/cpp/third_party/fluidsynth/lib/"$ABI"/*.so "app/src/main/jniLibs/$ABI/"
+            test -f "app/src/main/jniLibs/$ABI/libfluidsynth.so"
+            echo "Packaged libraries for $ABI:"
+            ls -lh "app/src/main/jniLibs/$ABI"
+          done
+
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
