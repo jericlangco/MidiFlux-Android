@@ -47,6 +47,7 @@ public final class MidiLibraryDownloadWorker extends Worker {
         String manifestUrl = getInputData().getString(KEY_MANIFEST_URL);
         File staging = null;
         try {
+            setForegroundAsync(getForegroundInfo()).get();
             if (manifestUrl == null || !manifestUrl.startsWith("https://")) {
                 throw new IllegalArgumentException("Enter a valid HTTPS manifest URL.");
             }
