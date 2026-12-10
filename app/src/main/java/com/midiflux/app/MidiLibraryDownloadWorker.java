@@ -84,6 +84,7 @@ public final class MidiLibraryDownloadWorker extends Worker {
         try {
             connection.setRequestProperty("Accept", "application/json");
             int code = connection.getResponseCode();
+            if (!"https".equalsIgnoreCase(connection.getURL().getProtocol())) throw new IllegalStateException("Manifest redirect must remain on HTTPS.");
             if (code < 200 || code >= 300) throw new IllegalStateException("Manifest request failed (HTTP " + code + ").");
             long length = connection.getContentLengthLong();
             if (length > 1024 * 1024) throw new IllegalStateException("Manifest is larger than 1 MB.");
@@ -91,6 +92,7 @@ public final class MidiLibraryDownloadWorker extends Worker {
                  java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
                 byte[] buffer = new byte[8192];
                 int count;
+                int lastReportedProgress = -1;
                 while ((count = input.read(buffer)) != -1) {
                     if (output.size() + count > 1024 * 1024) throw new IllegalStateException("Manifest is larger than 1 MB.");
                     output.write(buffer, 0, count);
@@ -107,6 +109,7 @@ public final class MidiLibraryDownloadWorker extends Worker {
         try {
             connection.setRequestProperty("Accept", "application/zip, application/octet-stream");
             int code = connection.getResponseCode();
+            if (!"https".equalsIgnoreCase(connection.getURL().getProtocol())) throw new IllegalStateException("Archive redirect must remain on HTTPS.");
             if (code < 200 || code >= 300) throw new IllegalStateException("Archive download failed (HTTP " + code + ").");
             long contentLength = connection.getContentLengthLong();
             if (contentLength >= 0 && contentLength != expectedSize) throw new IllegalStateException("Archive size does not match the manifest.");
@@ -121,8 +124,11 @@ public final class MidiLibraryDownloadWorker extends Worker {
                     if (total > expectedSize || total > MAX_ARCHIVE_BYTES) throw new IllegalStateException("Downloaded archive exceeds its declared size.");
                     output.write(buffer, 0, count);
                     int progress = (int) Math.min(99L, total * 100L / expectedSize);
-                    setProgressAsync(new Data.Builder().putInt(KEY_PROGRESS, progress).putString(KEY_STATUS, "Downloading MIDI library").build());
-                    updateNotification(progress, "Downloading MIDI library");
+                    if (progress != lastReportedProgress) {
+                        lastReportedProgress = progress;
+                        setProgressAsync(new Data.Builder().putInt(KEY_PROGRESS, progress).putString(KEY_STATUS, "Downloading MIDI library").build());
+                        updateNotification(progress, "Downloading MIDI library");
+                    }
                 }
                 output.getFD().sync();
                 if (total != expectedSize) throw new IllegalStateException("Downloaded archive size does not match the manifest.");
