@@ -1,0 +1,48 @@
+name: Import original MIDI playback sources
+
+on:
+  push:
+    paths:
+      - ".github/workflows/import-midi-playback-sources.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout MidiFlux
+        uses: actions/checkout@v4
+      - name: Download and verify original source archive
+        env:
+          SOURCE_TOKEN: ${{ secrets.MIDIOKE_SOURCE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$SOURCE_TOKEN" || { echo "Missing MIDIOKE_SOURCE_READ_TOKEN"; exit 1; }
+          curl -fL -H "Accept: application/octet-stream" -H "Authorization: Bearer $SOURCE_TOKEN" -H "X-GitHub-Api-Version: 2022-11-28" "https://api.github.com/repos/jericlangco/Other-Karaoke-MIDI-Files/releases/assets/853377884" -o /tmp/all-files.zip
+          echo "892701de25340e02c7e1521dfe52be5d6d58b6ea8e7d10471d3d477b8d318320  /tmp/all-files.zip" | sha256sum -c -
+      - name: Extract only MIDI parser and audio reference sources
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/source
+          unzip -q /tmp/all-files.zip 'sources/com/midioke/app/midi/*.java' 'sources/com/midioke/app/audio/*.java' -d /tmp/source
+          mkdir -p reference/original-v3.4.2
+          cp -R /tmp/source/sources/com reference/original-v3.4.2/
+          find reference/original-v3.4.2 -type f -name '*.java' | sort > /tmp/source-files.txt
+          test "$(wc -l < /tmp/source-files.txt)" -ge 40
+          echo "Imported $(wc -l < /tmp/source-files.txt) original Java reference files."
+          cat /tmp/source-files.txt
+      - name: Commit reference sources
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reference/original-v3.4.2
+          if git diff --cached --quiet; then
+            echo "No source changes to commit."
+          else
+            git commit -m "Import original v3.4.2 MIDI and audio reference sources"
+            git push
+          fi
