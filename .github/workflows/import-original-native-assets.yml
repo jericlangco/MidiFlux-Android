@@ -13,12 +13,7 @@ jobs:
   import-native-assets:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out MidiFlux
-        uses: actions/checkout@v4
-        with:
-          ref: main
-
-      - name: Download verified recovered source archive
+      - name: Download and verify recovered source archive
         shell: bash
         run: |
           set -euo pipefail
@@ -34,28 +29,50 @@ jobs:
           mkdir -p /tmp/midiflux-import /tmp/midiflux-source
           unzip -q /tmp/all-files.zip -d /tmp/midiflux-import
           unzip -q /tmp/midiflux-import/MidiOke-v3.4.2-sources.zip -d /tmp/midiflux-source
+          test -s /tmp/midiflux-source/resources/lib/arm64-v8a/libmidioke.so
+          test -s /tmp/midiflux-source/resources/lib/armeabi-v7a/libmidioke.so
+          test -s /tmp/midiflux-source/resources/assets/soundfonts/Classic_Karaoke.sf2
+          sha256sum \
+            /tmp/midiflux-source/resources/lib/arm64-v8a/libmidioke.so \
+            /tmp/midiflux-source/resources/lib/armeabi-v7a/libmidioke.so \
+            /tmp/midiflux-source/resources/assets/soundfonts/Classic_Karaoke.sf2
 
-          mkdir -p app/src/main/jniLibs/arm64-v8a
-          mkdir -p app/src/main/jniLibs/armeabi-v7a
-          mkdir -p app/src/main/assets/soundfonts
-
-          install -m 0644 /tmp/midiflux-source/resources/lib/arm64-v8a/libmidioke.so app/src/main/jniLibs/arm64-v8a/libmidioke.so
-          install -m 0644 /tmp/midiflux-source/resources/lib/armeabi-v7a/libmidioke.so app/src/main/jniLibs/armeabi-v7a/libmidioke.so
-          install -m 0644 /tmp/midiflux-source/resources/assets/soundfonts/Classic_Karaoke.sf2 app/src/main/assets/soundfonts/Classic_Karaoke.sf2
-
-          echo "Imported asset checksums:"
-          sha256sum app/src/main/jniLibs/*/libmidioke.so app/src/main/assets/soundfonts/Classic_Karaoke.sf2
-
-      - name: Commit original engine assets
+      - name: Upload binary assets through GitHub Contents API
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app/src/main/jniLibs app/src/main/assets/soundfonts
-          if git diff --cached --quiet; then
-            echo "Native playback assets are already up to date."
-            exit 0
-          fi
-          git commit -m "chore: import original MidiOke native playback assets"
-          git push origin HEAD:main
+          upload_file() {
+            local source="$1"
+            local destination="$2"
+            local message="$3"
+            python3 - "$source" "$destination" "$message" <<'PY'
+          import base64, json, os, sys
+          source, destination, message = sys.argv[1:]
+          with open(source, "rb") as f:
+              encoded = base64.b64encode(f.read()).decode("ascii")
+          payload = {"message": message, "content": encoded, "branch": "main"}
+          with open("/tmp/github-content-payload.json", "w") as f:
+              json.dump(payload, f)
+          print(f"Prepared {destination}: {os.path.getsize(source)} bytes")
+          PY
+            curl -fsS -X PUT \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              --data-binary @/tmp/github-content-payload.json \
+              "https://api.github.com/repos/jericlangco/MidiFlux-Android/contents/$destination" \
+              -o /tmp/github-upload-response.json
+            python3 - <<'PY'
+          import json
+          with open("/tmp/github-upload-response.json") as f:
+              response = json.load(f)
+          if "content" not in response or "commit" not in response:
+              raise SystemExit("GitHub did not confirm the uploaded file: " + str(response))
+          print("Committed:", response["content"]["path"], response["commit"]["sha"])
+          PY
+          }
+          upload_file /tmp/midiflux-source/resources/lib/arm64-v8a/libmidioke.so app/src/main/jniLibs/arm64-v8a/libmidioke.so "chore: import original ARM64 MIDI engine"
+          upload_file /tmp/midiflux-source/resources/lib/armeabi-v7a/libmidioke.so app/src/main/jniLibs/armeabi-v7a/libmidioke.so "chore: import original ARM32 MIDI engine"
+          upload_file /tmp/midiflux-source/resources/assets/soundfonts/Classic_Karaoke.sf2 app/src/main/assets/soundfonts/Classic_Karaoke.sf2 "chore: import original karaoke SoundFont"
