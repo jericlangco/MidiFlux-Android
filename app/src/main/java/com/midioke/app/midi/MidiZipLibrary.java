@@ -162,12 +162,18 @@ public final class MidiZipLibrary implements AutoCloseable {
             throw error;
         }
         String displayName = queryDisplayName(context, uri);
-        recordArchive(directory, new StoredArchive(new JSONObject()
-                .put("sha256", hash)
-                .put("name", displayName)
-                .put("path", stored.getAbsolutePath())
-                .put("songCount", library.getEntries().size())
-                .put("importedAt", System.currentTimeMillis())));
+        try {
+            JSONObject record = new JSONObject();
+            record.put("sha256", hash);
+            record.put("name", displayName);
+            record.put("path", stored.getAbsolutePath());
+            record.put("songCount", library.getEntries().size());
+            record.put("importedAt", System.currentTimeMillis());
+            recordArchive(directory, new StoredArchive(record));
+        } catch (org.json.JSONException error) {
+            library.close();
+            throw new IOException("Could not create offline library index entry", error);
+        }
         return library;
     }
 
