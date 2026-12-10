@@ -49,3 +49,8 @@ The scaffold's native registration code currently looks up `com/jericlangco/midi
 ## Scope and verification limits
 
 This audit verifies the recovered native binary files, their exported JNI symbol names, the SoundFont asset, and the decompiled Java loading behavior. It does not yet prove that the entire decompiled app can be rebuilt: the recovered archive has partial JADX output and does not contain the original Gradle project or complete Kotlin source. A real APK playback test is still required.
+
+
+## Asset import automation
+
+The repository now includes `.github/workflows/import-original-native-assets.yml`. It downloads the public recovery release asset, verifies its SHA-256 against the recorded archive digest, and imports only the two original ABI-specific `libmidioke.so` binaries plus `Classic_Karaoke.sf2` into the standard Android source locations. It does not copy the decompiled application wholesale or change the experimental launcher. The workflow runs on manual dispatch or a change to this audit document.
