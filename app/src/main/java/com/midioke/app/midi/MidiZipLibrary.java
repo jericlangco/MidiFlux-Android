@@ -286,6 +286,17 @@ public final class MidiZipLibrary implements AutoCloseable {
         return out.toString();
     }
 
+    private static boolean fileMatches(File file, long expectedSize, String expectedHash) throws IOException {
+        if (!file.isFile() || file.length() != expectedSize) return false;
+        MessageDigest digest = sha256();
+        try (InputStream input = new FileInputStream(file)) {
+            byte[] buffer = new byte[32768];
+            int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+        }
+        return expectedHash.equals(hex(digest.digest()));
+    }
+
     public static void registerVerifiedArchive(Context context, File source, String displayName, long expectedSize, String expectedHash) throws IOException {
         if (source == null || !source.isFile() || expectedSize <= 0 || expectedSize > MAX_ARCHIVE_BYTES) {
             throw new IOException("Downloaded archive is missing or has an invalid size");
@@ -307,17 +318,29 @@ public final class MidiZipLibrary implements AutoCloseable {
 
         File directory = libraryDirectory(context);
         File stored = new File(directory, expectedHash + ".zip");
-        boolean created = false;
-        if (!stored.isFile()) {
-            try (FileInputStream input = new FileInputStream(source);
-                 FileOutputStream output = new FileOutputStream(stored)) {
-                copyLimited(input, output);
-                output.getFD().sync();
-            }
-            created = true;
-        }
+        File staging = File.createTempFile("download-", ".part", directory);
+        boolean installed = false;
         MidiZipLibrary library = null;
         try {
+            if (stored.isFile() && fileMatches(stored, expectedSize, expectedHash)) {
+                // A verified copy is already present; reuse it without rewriting.
+                staging.delete();
+            } else {
+                if (stored.exists() && !stored.delete()) throw new IOException("Could not replace a damaged saved archive");
+                try (FileInputStream input = new FileInputStream(source);
+                     FileOutputStream output = new FileOutputStream(staging)) {
+                    copyLimited(input, output);
+                    output.getFD().sync();
+                }
+                if (!fileMatches(staging, expectedSize, expectedHash)) {
+                    throw new IOException("Saved archive failed its final SHA-256 verification");
+                }
+                if (!staging.renameTo(stored)) {
+                    throw new IOException("Could not atomically install the downloaded archive");
+                }
+                installed = true;
+            }
+
             library = new MidiZipLibrary(stored, false);
             if (library.getEntries().isEmpty()) throw new IOException("The downloaded ZIP contains no supported MIDI songs");
             JSONObject record = new JSONObject();
@@ -328,12 +351,14 @@ public final class MidiZipLibrary implements AutoCloseable {
             record.put("importedAt", System.currentTimeMillis());
             recordArchive(directory, new StoredArchive(record));
         } catch (org.json.JSONException error) {
+            if (installed) stored.delete();
             throw new IOException("Could not create offline library index entry", error);
         } catch (IOException | RuntimeException error) {
-            if (created) stored.delete();
+            if (installed) stored.delete();
             throw error;
         } finally {
             if (library != null) library.close();
+            if (staging.exists()) staging.delete();
         }
     }
 
