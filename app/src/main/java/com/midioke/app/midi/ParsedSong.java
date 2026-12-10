@@ -183,7 +183,7 @@ public final class ParsedSong {
         return index >= 2 && startMs - previousEnd >= 9000 && firstLyricMs >= 0;
     }
 
-    private List<LyricGap> buildGaps() {
+    public List<LyricGap> buildGaps() {
         if (lyrics.isEmpty()) return Collections.emptyList();
         ArrayList<LyricGap> gaps = new ArrayList<>();
         boolean hasInstrumentalCues = instrumentalCuesMs.length != 0;
