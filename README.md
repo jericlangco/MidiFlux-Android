@@ -4,43 +4,35 @@
 
 MidiFlux is an independent Android MIDI player project by Jeric Langco.
 
-## Project goals
+## Current implementation
 
-- Play standard MIDI files: `.mid`, `.midi`, and `.kar`
-- Preserve the recovered native SoundFont 2 synthesis engine
-- Offline-first playback
-- Browse and play MIDI entries inside ZIP archives
-- Fast song indexing and persistent library caching
-- Duplicate detection, favorites, and playlists
-- Optional online MIDI collection downloads
-
-## Android compatibility
-
+- Android application ID: `com.midiflux.app`
 - Minimum Android: Android 8.0 (API 26)
-- Application ID: `com.midiflux.app`
-- ABIs: `arm64-v8a` and `armeabi-v7a`
+- Supported ABIs: `arm64-v8a` and `armeabi-v7a`
+- Original recovered native synthesizer libraries and `Classic_Karaoke.sf2` SoundFont are packaged in the app.
+- MIDI parser integration for `.mid`, `.midi`, and `.kar` files.
+- Individual MIDI file picker, song metadata display, playback controls, and seek bar.
+- Offline ZIP archive reader that lists MIDI entries without extracting the entire archive.
+- Imported ZIP libraries can be copied into private app storage, indexed by SHA-256, and reopened from the saved-library list.
+- ZIP and individual MIDI loading use the same parser and synthesizer playback path.
 
-## Native engine integration
+## Important validation status
 
-The repository now contains the recovered MidiOke v3.4.2 native engine binaries under Android's standard `jniLibs` paths, plus the original `Classic_Karaoke.sf2` SoundFont asset.
+GitHub Actions builds the debug APK and runs the MIDI parser regression tests. These checks validate compilation, parser behavior on test MIDI data, and packaging of the recovered native libraries and SoundFont.
 
-The JNI bridge classes deliberately retain their original package names under `com.midioke.app.audio`. This is required by the JNI symbols exported by `libmidioke.so`; it does not change MidiFlux's application ID or user-visible branding.
+**Real-device audio playback has not yet been validated.** The native JNI bridge currently uses the raw native renderer; the original post-processing chain (including its effects and mixer helpers) still needs restoration and compatibility testing. Do not treat the current debug build as a release-ready player.
 
-The launcher currently performs a native initialization smoke test: it loads `libmidioke.so`, copies the SoundFont to app-private storage, initializes the synthesizer, and asks the native engine to load the SoundFont. This is an integration checkpoint, not yet a playable MIDI app.
+The saved ZIP library feature is implemented, but large-archive performance and persistence should also be tested on a physical Android device.
 
-## Remaining playback work
+## Online library
 
-- Restore or reconstruct the compatible MIDI parser and event conversion layer
-- Connect parsed MIDI events to the native synthesizer
-- Implement the Android audio output/render loop and lifecycle handling
-- Validate playback, seeking, tempo, channel controls, and cleanup on-device
-- Restore the original ZIP library, indexing, caching, and download flow
-
-The recovered archive is a partial decompilation and does not contain the original Gradle project. Rebuild and runtime compatibility must be tested incrementally rather than assumed.
+The online library downloader is not connected yet. The planned backend is Vercel Blob, using a public library manifest and a downloadable ZIP archive. No production Blob URL or manifest has been configured in this repository, so the app does not invent or assume one.
 
 ## Build
 
-The GitHub Actions workflow is located at `.github/workflows/android-ci.yml`. It builds a debug APK and verifies that both original native ABI libraries and the SoundFont are packaged.
+GitHub Actions workflow: [Android CI](.github/workflows/android-ci.yml)
+
+The workflow builds a debug APK, runs unit tests, and verifies that both original native ABI libraries and the SoundFont are packaged.
 
 ## Project boundaries
 
