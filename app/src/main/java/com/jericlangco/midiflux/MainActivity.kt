@@ -9,19 +9,10 @@ import android.widget.TextView
 
 class MainActivity : Activity() {
 
+    private var nativeLoaded = false
+
     private external fun nativeEngineStatus(): String
     private external fun nativeShutdown()
-
-    companion object {
-        init {
-            System.loadLibrary("midiflux")
-        }
-    }
-
-    override fun onDestroy() {
-        nativeShutdown()
-        super.onDestroy()
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,7 +43,6 @@ class MainActivity : Activity() {
         }
 
         val status = TextView(this).apply {
-            text = nativeEngineStatus()
             textSize = 14f
             setTextColor(Color.LTGRAY)
             gravity = Gravity.CENTER
@@ -62,5 +52,24 @@ class MainActivity : Activity() {
         root.addView(tagline)
         root.addView(status)
         setContentView(root)
+
+        status.text = try {
+            System.loadLibrary("midiflux")
+            nativeLoaded = true
+            nativeEngineStatus()
+        } catch (error: Throwable) {
+            "Native startup error: ${error.javaClass.simpleName}\n${error.message ?: "No additional details"}"
+        }
+    }
+
+    override fun onDestroy() {
+        if (nativeLoaded) {
+            try {
+                nativeShutdown()
+            } catch (_: Throwable) {
+                // Avoid a native cleanup error crashing Activity shutdown.
+            }
+        }
+        super.onDestroy()
     }
 }
