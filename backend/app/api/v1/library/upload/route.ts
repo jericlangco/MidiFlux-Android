@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 
 export const runtime = "nodejs";
@@ -7,7 +8,7 @@ function safeSecretMatch(received: string | undefined, expected: string | undefi
   if (!received || !expected) return false;
   const a = Buffer.from(received);
   const b = Buffer.from(expected);
-  return a.length === b.length && require("node:crypto").timingSafeEqual(a, b);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 export async function POST(request: Request) {
