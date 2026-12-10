@@ -6,13 +6,8 @@
 namespace {
 std::mutex gSynthMutex;
 fluid_synth_t *gSynth = nullptr;
-}
 
-extern "C"
-JNIEXPORT jstring JNICALL
-Java_com_jericlangco_midiflux_MainActivity_nativeEngineStatus(
-        JNIEnv *env,
-        jobject /* thiz */) {
+jstring nativeEngineStatus(JNIEnv *env, jobject /* thiz */) {
     std::lock_guard<std::mutex> lock(gSynthMutex);
 
     if (gSynth == nullptr) {
@@ -35,14 +30,45 @@ Java_com_jericlangco_midiflux_MainActivity_nativeEngineStatus(
     );
 }
 
-extern "C"
-JNIEXPORT void JNICALL
-Java_com_jericlangco_midiflux_MainActivity_nativeShutdown(
-        JNIEnv * /* env */,
-        jobject /* thiz */) {
+void nativeShutdown(JNIEnv * /* env */, jobject /* thiz */) {
     std::lock_guard<std::mutex> lock(gSynthMutex);
     if (gSynth != nullptr) {
         delete_fluid_synth(gSynth);
         gSynth = nullptr;
     }
+}
+}
+
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void * /* reserved */) {
+    JNIEnv *env = nullptr;
+    if (vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) {
+        return JNI_ERR;
+    }
+
+    jclass activityClass = env->FindClass("com/jericlangco/midiflux/MainActivity");
+    if (activityClass == nullptr) {
+        return JNI_ERR;
+    }
+
+    const JNINativeMethod methods[] = {
+        {
+            const_cast<char *>("nativeEngineStatus"),
+            const_cast<char *>("()Ljava/lang/String;"),
+            reinterpret_cast<void *>(nativeEngineStatus)
+        },
+        {
+            const_cast<char *>("nativeShutdown"),
+            const_cast<char *>("()V"),
+            reinterpret_cast<void *>(nativeShutdown)
+        }
+    };
+
+    const jint result = env->RegisterNatives(
+        activityClass,
+        methods,
+        sizeof(methods) / sizeof(methods[0])
+    );
+    env->DeleteLocalRef(activityClass);
+
+    return result == JNI_OK ? JNI_VERSION_1_6 : JNI_ERR;
 }
