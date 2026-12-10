@@ -3,8 +3,12 @@ name: MidiFlux Android CI
 on:
   push:
     branches: [ "main" ]
+    paths-ignore:
+      - "backend/**"
   pull_request:
     branches: [ "main" ]
+    paths-ignore:
+      - "backend/**"
   workflow_dispatch:
 
 permissions:
