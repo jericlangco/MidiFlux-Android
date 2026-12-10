@@ -3,12 +3,12 @@ plugins {
 }
 
 android {
-    namespace = "com.jericlangco.midiflux"
+    namespace = "com.midiflux.app"
     compileSdk = 36
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        applicationId = "com.jericlangco.midiflux"
+        applicationId = "com.midiflux.app"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
