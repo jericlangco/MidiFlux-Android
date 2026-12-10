@@ -54,3 +54,6 @@ This audit verifies the recovered native binary files, their exported JNI symbol
 ## Asset import automation
 
 The repository now includes `.github/workflows/import-original-native-assets.yml`. It downloads the public recovery release asset, verifies its SHA-256 against the recorded archive digest, and imports only the two original ABI-specific `libmidioke.so` binaries plus `Classic_Karaoke.sf2` into the standard Android source locations. It does not copy the decompiled application wholesale or change the experimental launcher. The workflow runs on manual dispatch or a change to this audit document.
+
+
+The importer uses the GitHub Contents API directly rather than checking out the repository, because this repository's SHA-256 Git object format is incompatible with the default SHA-1 Git client used by the standard checkout action.
