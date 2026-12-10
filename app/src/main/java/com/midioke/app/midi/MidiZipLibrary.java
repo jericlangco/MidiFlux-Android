@@ -286,6 +286,57 @@ public final class MidiZipLibrary implements AutoCloseable {
         return out.toString();
     }
 
+    public static void registerVerifiedArchive(Context context, File source, String displayName, long expectedSize, String expectedHash) throws IOException {
+        if (source == null || !source.isFile() || expectedSize <= 0 || expectedSize > MAX_ARCHIVE_BYTES) {
+            throw new IOException("Downloaded archive is missing or has an invalid size");
+        }
+        MessageDigest digest = sha256();
+        long total = 0;
+        try (InputStream input = new FileInputStream(source)) {
+            byte[] buffer = new byte[32768];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > MAX_ARCHIVE_BYTES) throw new IOException("Downloaded archive exceeds the 2 GB safety limit");
+                digest.update(buffer, 0, count);
+            }
+        }
+        if (total != expectedSize || !expectedHash.equals(hex(digest.digest()))) {
+            throw new IOException("Downloaded archive failed size or SHA-256 verification");
+        }
+
+        File directory = libraryDirectory(context);
+        File stored = new File(directory, expectedHash + ".zip");
+        boolean created = false;
+        if (!stored.isFile()) {
+            try (FileInputStream input = new FileInputStream(source);
+                 FileOutputStream output = new FileOutputStream(stored)) {
+                copyLimited(input, output);
+                output.getFD().sync();
+            }
+            created = true;
+        }
+        MidiZipLibrary library = null;
+        try {
+            library = new MidiZipLibrary(stored, false);
+            if (library.getEntries().isEmpty()) throw new IOException("The downloaded ZIP contains no supported MIDI songs");
+            JSONObject record = new JSONObject();
+            record.put("sha256", expectedHash);
+            record.put("name", displayName == null || displayName.trim().isEmpty() ? "MidiFlux MIDI Library.zip" : displayName);
+            record.put("path", stored.getAbsolutePath());
+            record.put("songCount", library.getEntries().size());
+            record.put("importedAt", System.currentTimeMillis());
+            recordArchive(directory, new StoredArchive(record));
+        } catch (org.json.JSONException error) {
+            throw new IOException("Could not create offline library index entry", error);
+        } catch (IOException | RuntimeException error) {
+            if (created) stored.delete();
+            throw error;
+        } finally {
+            if (library != null) library.close();
+        }
+    }
+
     public List<Entry> getEntries() { return entries; }
 
     public byte[] read(Entry entry) throws IOException {
