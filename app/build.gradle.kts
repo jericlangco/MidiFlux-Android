@@ -22,15 +22,15 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    
-    dependencies {
-        implementation("org.jetbrains.kotlin:kotlin-stdlib:2.0.0")
-        implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
-        implementation("androidx.compose.material3:material3:1.3.0")
-        implementation("androidx.media3:media3-extractor:1.7.0")
-        implementation("androidx.recyclerview:recyclerview:1.3.0")
-        implementation("net.lingala.zip4j:zip4j:2.11.5")
-        implementation("org.fusesource.jansi:jansi:2.4.1")
-        implementation("org.slf4j:slf4j-api:2.0.16")
-    }
+}
+
+dependencies {
+    implementation("org.jetbrains.kotlin:kotlin-stdlib:2.0.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
+    implementation("androidx.compose.material3:material3:1.3.0")
+    implementation("androidx.media3:media3-extractor:1.7.0")
+    implementation("androidx.recyclerview:recyclerview:1.3.0")
+    implementation("net.lingala.zip4j:zip4j:2.11.5")
+    implementation("org.fusesource.jansi:jansi:2.4.1")
+    implementation("org.slf4j:slf4j-api:2.0.16")
 }
