@@ -6,31 +6,29 @@ import android.os.Bundle
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.midioke.app.audio.NativeSynth
+import java.io.File
 
 class MainActivity : Activity() {
 
-    private var nativeLoaded = false
-
-    private external fun nativeEngineStatus(): String
-    private external fun nativeShutdown()
+    @Volatile
+    private var activityDestroyed = false
+    private var nativeReady = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        val background = Color.rgb(12, 18, 34)
-        val accent = Color.rgb(91, 213, 255)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(32, 32, 32, 32)
-            setBackgroundColor(background)
+            setBackgroundColor(Color.rgb(12, 18, 34))
         }
 
         val title = TextView(this).apply {
             text = "MidiFlux"
             textSize = 34f
-            setTextColor(accent)
+            setTextColor(Color.rgb(91, 213, 255))
             gravity = Gravity.CENTER
         }
 
@@ -51,6 +49,7 @@ class MainActivity : Activity() {
         }
 
         val status = TextView(this).apply {
+            text = "Initializing original MIDI engine and SoundFont…"
             textSize = 14f
             setTextColor(Color.LTGRAY)
             gravity = Gravity.CENTER
@@ -62,24 +61,55 @@ class MainActivity : Activity() {
         root.addView(status)
         setContentView(root)
 
-        status.text = try {
-            System.loadLibrary("fluidsynth")
-            System.loadLibrary("midiflux")
-            nativeLoaded = true
-            nativeEngineStatus()
-        } catch (error: Throwable) {
-            "Native startup error: ${error.javaClass.simpleName}\n${error.message ?: "No additional details"}"
-        }
+        Thread {
+            try {
+                val soundFont = File(filesDir, "Classic_Karaoke.sf2")
+                if (!soundFont.exists() || soundFont.length() != SOUND_FONT_SIZE) {
+                    assets.open("soundfonts/Classic_Karaoke.sf2").use { input ->
+                        soundFont.outputStream().use { output -> input.copyTo(output) }
+                    }
+                }
+                check(soundFont.length() == SOUND_FONT_SIZE) {
+                    "SoundFont copy is incomplete (${soundFont.length()} bytes)."
+                }
+
+                val synth = NativeSynth.INSTANCE
+                synth.setup(44_100)
+                check(synth.loadSoundFont(soundFont.absolutePath)) {
+                    "The original native engine could not load Classic_Karaoke.sf2."
+                }
+
+                runOnUiThread {
+                    if (activityDestroyed) {
+                        synth.release()
+                    } else {
+                        nativeReady = true
+                        status.text = "Original native engine loaded. Classic Karaoke SoundFont is ready.\n\nMIDI parsing and audio playback integration are next."
+                    }
+                }
+            } catch (error: Throwable) {
+                runOnUiThread {
+                    if (!activityDestroyed) {
+                        status.text = "Native engine test failed: ${error.javaClass.simpleName}\n${error.message ?: "No additional details"}"
+                    }
+                }
+            }
+        }.start()
     }
 
     override fun onDestroy() {
-        if (nativeLoaded) {
+        activityDestroyed = true
+        if (nativeReady) {
             try {
-                nativeShutdown()
+                NativeSynth.INSTANCE.release()
             } catch (_: Throwable) {
-                // Avoid a native cleanup error crashing Activity shutdown.
+                // Keep Activity shutdown safe if native cleanup reports an error.
             }
         }
         super.onDestroy()
+    }
+
+    private companion object {
+        const val SOUND_FONT_SIZE = 18_371_156L
     }
 }
