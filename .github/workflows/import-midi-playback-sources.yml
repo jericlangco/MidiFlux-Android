@@ -13,8 +13,13 @@ jobs:
   import:
     runs-on: ubuntu-latest
     steps:
+      - name: Configure Git for the repository object format
+        run: |
+          set -euo pipefail
+          git config --global init.defaultObjectFormat sha256
+          git config --global --get init.defaultObjectFormat
       - name: Checkout MidiFlux
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: main
       - name: Download and verify original source archive
