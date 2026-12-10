@@ -26,7 +26,7 @@ The saved ZIP library feature is implemented, but large-archive performance and 
 
 ## Online library
 
-The online library downloader is not connected yet. The planned backend is Vercel Blob, using a public library manifest and a downloadable ZIP archive. No production Blob URL or manifest has been configured in this repository, so the app does not invent or assume one.
+The online library downloader is not connected yet. The planned backend is Vercel Blob, using a public library manifest and a downloadable ZIP archive. The public manifest format and verification rules are documented in [the Vercel Blob library contract](docs/VERCEL-BLOB-LIBRARY-CONTRACT.md). No production Blob URL or manifest has been configured in this repository, so the app does not invent or assume one.
 
 ## Build
 
