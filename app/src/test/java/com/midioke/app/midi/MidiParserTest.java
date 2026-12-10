@@ -29,9 +29,10 @@ public class MidiParserTest {
         assertEquals(1, song.getTimeSignatures().size());
         assertEquals(4, song.getTimeSignatures().get(0).getNumerator());
         assertEquals(4, song.getTimeSignatures().get(0).getDenominator());
-        assertEquals(1, song.getEventTimes().length);
-        assertEquals(1, song.getEventData().length);
+        assertEquals(2, song.getEventTimes().length);
+        assertEquals(2, song.getEventData().length);
         assertEquals(9, song.getEventData()[0] >>> 24);
+        assertEquals(8, song.getEventData()[1] >>> 24);
         assertTrue(song.getDurationMs() >= 500L);
     }
 
