@@ -1,27 +1,60 @@
 package com.midiflux.app
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
+import android.view.View
+import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
-import com.midioke.app.audio.NativeSynth
-import java.io.File
+import com.midioke.app.audio.SynthEngine
+import com.midioke.app.midi.MidiParser
+import com.midioke.app.midi.ParsedSong
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
+    private val worker: ExecutorService = Executors.newSingleThreadExecutor()
+    private val handler = Handler(Looper.getMainLooper())
 
-    @Volatile
-    private var activityDestroyed = false
-    private var nativeReady = false
+    private var engine: SynthEngine? = null
+    private var currentSong: ParsedSong? = null
+    private var statusView: TextView? = null
+    private var songView: TextView? = null
+    private var playButton: Button? = null
+    private var seekBar: SeekBar? = null
+    private var timeView: TextView? = null
+    private var loading = false
+    private var userSeeking = false
+
+    private val progressUpdater = object : Runnable {
+        override fun run() {
+            val player = engine
+            val song = currentSong
+            if (player != null && song != null && !userSeeking) {
+                val duration = song.getDurationMs().coerceAtLeast(1L)
+                val position = player.positionMs().coerceIn(0L, duration)
+                seekBar?.progress = ((position * 1000L) / duration).toInt()
+                timeView?.text = "${formatTime(position)} / ${formatTime(duration)}"
+                playButton?.text = if (player.isPlaying()) "Pause" else "Play"
+            }
+            handler.postDelayed(this, 250L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(32, 32, 32, 32)
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(28, 40, 28, 28)
             setBackgroundColor(Color.rgb(12, 18, 34))
         }
 
@@ -31,85 +64,175 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(91, 213, 255))
             gravity = Gravity.CENTER
         }
-
         val tagline = TextView(this).apply {
             text = "Your Music. Your Universe."
-            textSize = 16f
+            textSize = 15f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding(0, 12, 0, 20)
+            setPadding(0, 8, 0, 4)
         }
-
         val developer = TextView(this).apply {
             text = "Developed by Jeric Langco"
-            textSize = 13f
+            textSize = 12f
             setTextColor(Color.LTGRAY)
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 28)
+            setPadding(0, 0, 0, 34)
         }
-
-        val status = TextView(this).apply {
-            text = "Initializing original MIDI engine and SoundFont…"
+        statusView = TextView(this).apply {
+            text = "Choose a MIDI file to begin."
             textSize = 14f
             setTextColor(Color.LTGRAY)
             gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 18)
+        }
+        songView = TextView(this).apply {
+            text = "No song loaded"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, 10, 0, 12)
+        }
+        val openButton = Button(this).apply {
+            text = "Open MIDI file"
+            setOnClickListener { openMidiPicker() }
+        }
+        playButton = Button(this).apply {
+            text = "Play"
+            isEnabled = false
+            setOnClickListener { togglePlayback() }
+        }
+        seekBar = SeekBar(this).apply {
+            max = 1000
+            isEnabled = false
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        userSeeking = true
+                        val duration = currentSong?.getDurationMs() ?: 0L
+                        timeView?.text = "${formatTime(duration * progress / 1000L)} / ${formatTime(duration)}"
+                    }
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {
+                    userSeeking = true
+                }
+                override fun onStopTrackingTouch(bar: SeekBar?) {
+                    val song = currentSong
+                    val player = engine
+                    if (song != null && player != null) {
+                        player.seekTo(song.getDurationMs() * (bar?.progress ?: 0) / 1000L)
+                    }
+                    userSeeking = false
+                }
+            })
+        }
+        timeView = TextView(this).apply {
+            text = "00:00 / 00:00"
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 18)
         }
 
         root.addView(title)
         root.addView(tagline)
         root.addView(developer)
-        root.addView(status)
+        root.addView(statusView)
+        root.addView(songView)
+        root.addView(openButton)
+        root.addView(playButton)
+        root.addView(seekBar)
+        root.addView(timeView)
         setContentView(root)
 
-        Thread {
+        handler.post(progressUpdater)
+    }
+
+    private fun openMidiPicker() {
+        if (loading) return
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
+                "audio/midi", "audio/x-midi", "audio/mid", "application/octet-stream"
+            ))
+        }
+        startActivityForResult(intent, REQUEST_OPEN_MIDI)
+    }
+
+    @Deprecated("Uses the platform document picker for compatibility with the minimum Android version")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_OPEN_MIDI || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        loadMidi(uri)
+    }
+
+    private fun loadMidi(uri: Uri) {
+        loading = true
+        statusView?.text = "Reading and analyzing MIDI file…"
+        playButton?.isEnabled = false
+        worker.execute {
             try {
-                val soundFont = File(filesDir, "Classic_Karaoke.sf2")
-                if (!soundFont.exists() || soundFont.length() != SOUND_FONT_SIZE) {
-                    assets.open("soundfonts/Classic_Karaoke.sf2").use { input ->
-                        soundFont.outputStream().use { output -> input.copyTo(output) }
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("Could not open the selected file")
+                val parsed = MidiParser.INSTANCE.parse(bytes, true)
+                val player = engine ?: SynthEngine(applicationContext).also { created ->
+                    created.setOnEnded {
+                        runOnUiThread { playButton?.text = "Play" }
                     }
+                    engine = created
                 }
-                check(soundFont.length() == SOUND_FONT_SIZE) {
-                    "SoundFont copy is incomplete (${soundFont.length()} bytes)."
-                }
-
-                val synth = NativeSynth.INSTANCE
-                synth.setup(44_100)
-                check(synth.loadSoundFont(soundFont.absolutePath)) {
-                    "The original native engine could not load Classic_Karaoke.sf2."
-                }
-
+                player.loadSong(parsed)
+                currentSong = parsed
                 runOnUiThread {
-                    if (activityDestroyed) {
-                        synth.release()
-                    } else {
-                        nativeReady = true
-                        status.text = "Original native engine loaded. Classic Karaoke SoundFont is ready.\n\nMIDI parsing and audio playback integration are next."
-                    }
+                    loading = false
+                    songView?.text = "${parsed.getTitle()}\n${parsed.getArtist()}"
+                    statusView?.text = "MIDI loaded successfully"
+                    playButton?.isEnabled = true
+                    playButton?.text = "Play"
+                    seekBar?.isEnabled = true
+                    seekBar?.progress = 0
+                    timeView?.text = "00:00 / ${formatTime(parsed.getDurationMs())}"
                 }
             } catch (error: Throwable) {
                 runOnUiThread {
-                    if (!activityDestroyed) {
-                        status.text = "Native engine test failed: ${error.javaClass.simpleName}\n${error.message ?: "No additional details"}"
-                    }
+                    loading = false
+                    statusView?.text = "Could not load MIDI: ${error.message ?: error.javaClass.simpleName}"
                 }
             }
-        }.start()
+        }
+    }
+
+    private fun togglePlayback() {
+        val player = engine ?: return
+        try {
+            if (player.isPlaying()) {
+                player.pause()
+                playButton?.text = "Play"
+            } else {
+                player.play()
+                playButton?.text = "Pause"
+                statusView?.text = "Playing"
+            }
+        } catch (error: Throwable) {
+            statusView?.text = "Playback error: ${error.message ?: error.javaClass.simpleName}"
+        }
+    }
+
+    private fun formatTime(milliseconds: Long): String {
+        val seconds = (milliseconds.coerceAtLeast(0L) / 1000L)
+        return String.format("%02d:%02d", seconds / 60L, seconds % 60L)
     }
 
     override fun onDestroy() {
-        activityDestroyed = true
-        if (nativeReady) {
-            try {
-                NativeSynth.INSTANCE.release()
-            } catch (_: Throwable) {
-                // Keep Activity shutdown safe if native cleanup reports an error.
-            }
-        }
+        handler.removeCallbacks(progressUpdater)
+        engine?.release()
+        engine = null
+        worker.shutdownNow()
         super.onDestroy()
     }
 
     private companion object {
-        const val SOUND_FONT_SIZE = 18_371_156L
+        const val REQUEST_OPEN_MIDI = 7104
     }
 }
