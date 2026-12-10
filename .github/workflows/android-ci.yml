@@ -57,7 +57,7 @@ jobs:
             app/src/main/assets/soundfonts/Classic_Karaoke.sf2
 
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon testDebugUnitTest assembleDebug
 
       - name: Verify original engine and SoundFont inside APK
         run: |
