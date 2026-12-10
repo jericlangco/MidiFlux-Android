@@ -32,6 +32,7 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.0")
     implementation("androidx.work:work-runtime:2.9.1")
     implementation("androidx.core:core:1.13.1")
+    implementation("androidx.activity:activity:1.9.0")
     implementation("net.lingala.zip4j:zip4j:2.11.5")
     implementation("org.fusesource.jansi:jansi:2.4.1")
     implementation("org.slf4j:slf4j-api:2.0.16")
