@@ -66,6 +66,17 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
+      - name: Verify native libraries inside APK
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          for ABI in arm64-v8a armeabi-v7a; do
+            for LIB in libfluidsynth.so libmidiflux.so; do
+              ENTRY="lib/$ABI/$LIB"
+              unzip -Z1 "$APK" | grep -Fx "$ENTRY"
+            done
+          done
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
