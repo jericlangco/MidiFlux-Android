@@ -1,0 +1,324 @@
+package com.midioke.app.audio;
+
+import android.content.Context;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
+import android.os.Process;
+
+import com.midioke.app.midi.ParsedSong;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * MidiFlux streaming playback engine.
+ *
+ * It connects ParsedSong's packed MIDI event arrays to the recovered
+ * libmidioke native synthesizer and streams stereo PCM through AudioTrack.
+ * JNI-facing classes stay in their original com.midioke.app.audio package
+ * so the recovered native symbols remain compatible.
+ */
+public final class SynthEngine implements AutoCloseable {
+    public static final int SAMPLE_RATE = 44100;
+    private static final int CHANNEL_COUNT = 2;
+    private static final int FRAMES_PER_BLOCK = 512;
+    private static final String SOUNDFONT_ASSET = "soundfonts/Classic_Karaoke.sf2";
+
+    private final Object stateLock = new Object();
+    private final Object synthLock = new Object();
+    private final NativeSynth synth = NativeSynth.INSTANCE;
+    private final AtomicBoolean released = new AtomicBoolean(false);
+    private final short[] pcm = new short[FRAMES_PER_BLOCK * CHANNEL_COUNT];
+
+    private AudioTrack audioTrack;
+    private Thread renderThread;
+    private ParsedSong currentSong;
+    private long durationMs;
+    private volatile boolean playing;
+    private volatile boolean renderThreadStarted;
+    private volatile Runnable onEnded;
+    private volatile float speed = 1.0f;
+
+    public SynthEngine(Context context) throws IOException {
+        if (context == null) throw new IllegalArgumentException("Context must not be null");
+        Context app = context.getApplicationContext();
+        File soundFont = installSoundFont(app);
+        synchronized (synthLock) {
+            synth.setup(SAMPLE_RATE);
+            if (!synth.loadSoundFont(soundFont.getAbsolutePath())) {
+                throw new IOException("The native synthesizer could not load Classic_Karaoke.sf2");
+            }
+        }
+    }
+
+    private static File installSoundFont(Context context) throws IOException {
+        File directory = new File(context.getFilesDir(), "soundfonts");
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw new IOException("Could not create the SoundFont directory");
+        }
+        File target = new File(directory, "Classic_Karaoke.sf2");
+        if (target.isFile() && target.length() > 0) return target;
+        File temporary = new File(directory, "Classic_Karaoke.sf2.part");
+        try (InputStream input = context.getAssets().open(SOUNDFONT_ASSET);
+             FileOutputStream output = new FileOutputStream(temporary)) {
+            byte[] buffer = new byte[32768];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            output.getFD().sync();
+        } catch (IOException error) {
+            temporary.delete();
+            throw error;
+        }
+        if (!temporary.renameTo(target)) {
+            if (!temporary.delete()) temporary.deleteOnExit();
+            throw new IOException("Could not install the bundled SoundFont");
+        }
+        return target;
+    }
+
+    public void setOnEnded(Runnable callback) {
+        onEnded = callback;
+    }
+
+    public void loadSong(ParsedSong song) {
+        ensureNotReleased();
+        if (song == null) throw new IllegalArgumentException("Parsed song must not be null");
+        pause();
+        synchronized (stateLock) {
+            synchronized (synthLock) {
+                synth.loadEvents(song.getEventTimes(), song.getEventData(), song.getDurationMs());
+            }
+            currentSong = song;
+            durationMs = Math.max(0L, song.getDurationMs());
+            if (audioTrack != null) {
+                try {
+                    audioTrack.pause();
+                    audioTrack.flush();
+                } catch (IllegalStateException ignored) {
+                    // Track will be recreated on the next play request.
+                }
+            }
+        }
+    }
+
+    public void play() {
+        ensureNotReleased();
+        synchronized (stateLock) {
+            if (currentSong == null) throw new IllegalStateException("Load a MIDI song before playback");
+            if (playing) return;
+            ensureAudioTrack();
+            playing = true;
+            audioTrack.play();
+            if (!renderThreadStarted) {
+                renderThreadStarted = true;
+                renderThread = new Thread(this::renderLoop, "MidiFlux-Audio");
+                renderThread.start();
+            }
+            stateLock.notifyAll();
+        }
+    }
+
+    public void pause() {
+        synchronized (stateLock) {
+            playing = false;
+            if (audioTrack != null) {
+                try {
+                    audioTrack.pause();
+                } catch (IllegalStateException ignored) {
+                    // AudioTrack may already be stopped during teardown.
+                }
+            }
+            stateLock.notifyAll();
+        }
+    }
+
+    public void seekTo(long milliseconds) {
+        ensureNotReleased();
+        long target = Math.max(0L, Math.min(durationMs, milliseconds));
+        synchronized (stateLock) {
+            boolean resume = playing;
+            playing = false;
+            if (audioTrack != null) {
+                try {
+                    audioTrack.pause();
+                    audioTrack.flush();
+                } catch (IllegalStateException ignored) {
+                    // The track is recreated by play() if necessary.
+                }
+            }
+            synchronized (synthLock) {
+                synth.seek(target);
+            }
+            if (resume && audioTrack != null) {
+                playing = true;
+                audioTrack.play();
+                stateLock.notifyAll();
+            }
+        }
+    }
+
+    public void setSpeed(float value) {
+        ensureNotReleased();
+        float safe = Math.max(0.5f, Math.min(2.0f, value));
+        synchronized (synthLock) {
+            synth.setSpeed(safe);
+        }
+        speed = safe;
+    }
+
+    public float getSpeed() {
+        return speed;
+    }
+
+    public void setTranspose(int semitones) {
+        ensureNotReleased();
+        synchronized (synthLock) {
+            synth.setTranspose(Math.max(-24, Math.min(24, semitones)));
+        }
+    }
+
+    public void setMasterGain(float gain) {
+        ensureNotReleased();
+        synchronized (synthLock) {
+            synth.setMasterGain(Math.max(0.0f, Math.min(2.0f, gain)));
+        }
+    }
+
+    public void setChannelGain(int channel, float gain) {
+        ensureNotReleased();
+        if (channel < 0 || channel > 15) return;
+        synchronized (synthLock) {
+            synth.setChannelGain(channel, Math.max(0.0f, Math.min(2.0f, gain)));
+        }
+    }
+
+    public void setGuideChannel(int channel) {
+        ensureNotReleased();
+        synchronized (synthLock) {
+            synth.setGuideChannel(channel);
+        }
+    }
+
+    public boolean isPlaying() {
+        return playing;
+    }
+
+    public long getDurationMs() {
+        return durationMs;
+    }
+
+    public long positionMs() {
+        if (released.get()) return 0L;
+        synchronized (synthLock) {
+            return Math.max(0L, Math.min(durationMs, Math.round(synth.positionMs())));
+        }
+    }
+
+    private void ensureAudioTrack() {
+        if (audioTrack != null && audioTrack.getState() == AudioTrack.STATE_INITIALIZED) return;
+        int minimum = AudioTrack.getMinBufferSize(SAMPLE_RATE,
+                AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
+        if (minimum <= 0) minimum = FRAMES_PER_BLOCK * CHANNEL_COUNT * 4;
+        int bufferBytes = Math.max(minimum * 2, FRAMES_PER_BLOCK * CHANNEL_COUNT * 4);
+        audioTrack = new AudioTrack.Builder()
+                .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build())
+                .setAudioFormat(new AudioFormat.Builder()
+                        .setSampleRate(SAMPLE_RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .build())
+                .setBufferSizeInBytes(bufferBytes)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build();
+        if (audioTrack.getState() != AudioTrack.STATE_INITIALIZED) {
+            audioTrack.release();
+            audioTrack = null;
+            throw new IllegalStateException("Android could not initialize the audio output");
+        }
+    }
+
+    private void renderLoop() {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
+        while (!released.get()) {
+            synchronized (stateLock) {
+                while (!playing && !released.get()) {
+                    try {
+                        stateLock.wait();
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
+            }
+            if (released.get()) break;
+            try {
+                synchronized (synthLock) {
+                    synth.render(pcm, FRAMES_PER_BLOCK);
+                }
+                AudioTrack track = audioTrack;
+                if (track == null || !playing) continue;
+                int written = track.write(pcm, 0, pcm.length, AudioTrack.WRITE_BLOCKING);
+                if (written < 0) {
+                    pause();
+                    continue;
+                }
+                if (durationMs > 0 && positionMs() >= durationMs) {
+                    pause();
+                    Runnable callback = onEnded;
+                    if (callback != null) callback.run();
+                }
+            } catch (IllegalStateException error) {
+                pause();
+            } catch (Throwable error) {
+                pause();
+            }
+        }
+    }
+
+    private void ensureNotReleased() {
+        if (released.get()) throw new IllegalStateException("SynthEngine has been released");
+    }
+
+    @Override
+    public void close() {
+        release();
+    }
+
+    public void release() {
+        if (!released.compareAndSet(false, true)) return;
+        synchronized (stateLock) {
+            playing = false;
+            stateLock.notifyAll();
+            if (audioTrack != null) {
+                try {
+                    audioTrack.pause();
+                    audioTrack.flush();
+                    audioTrack.release();
+                } catch (IllegalStateException ignored) {
+                    // Best-effort release during teardown.
+                }
+                audioTrack = null;
+            }
+        }
+        Thread thread = renderThread;
+        if (thread != null && thread != Thread.currentThread()) {
+            thread.interrupt();
+            try {
+                thread.join(1500L);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        synchronized (synthLock) {
+            synth.release();
+        }
+        currentSong = null;
+    }
+}
