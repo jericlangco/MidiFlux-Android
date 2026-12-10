@@ -41,6 +41,17 @@ jobs:
         run: |
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
 
+      - name: Download FluidSynth Android libraries
+        run: |
+          curl --fail --location --retry 3 --output /tmp/fluidsynth-android24.zip \\
+            https://github.com/FluidSynth/fluidsynth/releases/download/v2.6.3/fluidsynth-v2.6.3-android24.zip
+          echo "FluidSynth v2.6.3 archive contents:"
+          unzip -l /tmp/fluidsynth-android24.zip | head -n 100
+          mkdir -p app/src/main/cpp/third_party/fluidsynth
+          unzip -q /tmp/fluidsynth-android24.zip -d app/src/main/cpp/third_party/fluidsynth
+          echo "Extracted FluidSynth files:"
+          find app/src/main/cpp/third_party/fluidsynth -maxdepth 5 -type f | sort | head -n 160
+
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
