@@ -53,6 +53,14 @@ public final class MidiParser {
         int format = file.u16();
         int declaredTracks = file.u16();
         int division = file.u16();
+        // Format 2 tracks are independent sequences, not simultaneous tracks.
+        // Merging them into one event timeline would silently corrupt playback.
+        if (format != 0 && format != 1) {
+            throw new IllegalArgumentException("Unsupported MIDI file format: " + format);
+        }
+        if (format == 0 && declaredTracks != 1) {
+            throw new IllegalArgumentException("MIDI format 0 must contain exactly one track");
+        }
         if (declaredTracks < 1 || declaredTracks > MAX_TRACKS) {
             throw new IllegalArgumentException("Invalid MIDI track count");
         }
@@ -469,7 +477,7 @@ public final class MidiParser {
                 value = (value << 7) | (b & 0x7f);
                 if ((b & 0x80) == 0) return value;
             }
-            return value;
+            throw new IllegalArgumentException("MIDI variable-length quantity exceeds four bytes");
         }
         byte[] bytes(int length, int end) {
             if (length < 0 || length > end - position || length > remaining()) {
