@@ -315,7 +315,7 @@ public final class VocalPcmMixer {
         float magnitude = Math.abs(sample);
         if (magnitude > KNEE) magnitude = (float)(Math.tanh((magnitude - KNEE) / 6767.0f) * 6767.0d) + KNEE;
         if (sample < 0.0f) magnitude = -magnitude;
-        return (short)Math.max(-32768, Math.min(32767, (int)magnitude);
+        return (short)Math.max(-32768, Math.min(32767, (int)magnitude));
     }
 
     private void addGrain(Pcm source, double nowMs, double msPerFrame, double pitch, int outputRate) {
