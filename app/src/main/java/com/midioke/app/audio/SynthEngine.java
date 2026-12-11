@@ -2,6 +2,7 @@ package com.midioke.app.audio;
 
 import android.content.Context;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
 import android.os.Process;
@@ -28,6 +29,7 @@ public final class SynthEngine implements AutoCloseable {
     private static final int FRAMES_PER_BLOCK = 512;
     private static final String SOUNDFONT_ASSET = "soundfonts/Classic_Karaoke.sf2";
 
+    private final int sampleRate;
     private final Object stateLock = new Object();
     private final Object synthLock = new Object();
     private final NativeSynth synth = NativeSynth.INSTANCE;
@@ -46,10 +48,24 @@ public final class SynthEngine implements AutoCloseable {
     public SynthEngine(Context context) throws IOException {
         if (context == null) throw new IllegalArgumentException("Context must not be null");
         Context app = context.getApplicationContext();
+        AudioManager audioManager = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+        int detectedRate = SAMPLE_RATE;
+        if (audioManager != null) {
+            String outputRate = audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE);
+            if (outputRate != null) {
+                try {
+                    int parsedRate = Integer.parseInt(outputRate);
+                    if (parsedRate >= 8000 && parsedRate <= 96000) detectedRate = parsedRate;
+                } catch (NumberFormatException ignored) {
+                    // Keep the safe 44.1 kHz fallback.
+                }
+            }
+        }
+        sampleRate = detectedRate;
         Mixer.INSTANCE.init(app);
         File soundFont = installSoundFont(app);
         synchronized (synthLock) {
-            synth.setup(SAMPLE_RATE);
+            synth.setup(sampleRate);
             if (!synth.loadSoundFont(soundFont.getAbsolutePath())) {
                 throw new IOException("The native synthesizer could not load Classic_Karaoke.sf2");
             }
@@ -264,28 +280,40 @@ public final class SynthEngine implements AutoCloseable {
 
     private void ensureAudioTrack() {
         if (audioTrack != null && audioTrack.getState() == AudioTrack.STATE_INITIALIZED) return;
-        int minimum = AudioTrack.getMinBufferSize(SAMPLE_RATE,
+        int minimum = AudioTrack.getMinBufferSize(sampleRate,
                 AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
         if (minimum <= 0) minimum = FRAMES_PER_BLOCK * CHANNEL_COUNT * 4;
-        int bufferBytes = Math.max(minimum * 2, FRAMES_PER_BLOCK * CHANNEL_COUNT * 4);
+        // Match MidiOke v3.4.2's larger streaming buffer target.
+        int bufferBytes = Math.max(minimum * 4, (sampleRate / 4) * 4);
         audioTrack = new AudioTrack.Builder()
                 .setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build())
                 .setAudioFormat(new AudioFormat.Builder()
-                        .setSampleRate(SAMPLE_RATE)
+                        .setSampleRate(sampleRate)
                         .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                         .build())
                 .setBufferSizeInBytes(bufferBytes)
                 .setTransferMode(AudioTrack.MODE_STREAM)
+                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                 .build();
         if (audioTrack.getState() != AudioTrack.STATE_INITIALIZED) {
             audioTrack.release();
             audioTrack = null;
             throw new IllegalStateException("Android could not initialize the audio output");
         }
+        int actualRate = audioTrack.getSampleRate();
+        if (actualRate >= 8000 && actualRate <= 192000 && actualRate != sampleRate) {
+            synchronized (synthLock) {
+                synth.setup(actualRate);
+            }
+        }
+    }
+
+    public int getSampleRate() {
+        return sampleRate;
     }
 
     private void renderLoop() {
