@@ -196,6 +196,11 @@ public final class SynthEngine implements AutoCloseable {
         }
     }
 
+    public void setStereoBalance(boolean enabled, float balance) {
+        ensureNotReleased();
+        StereoBalance.INSTANCE.configure(enabled, balance);
+    }
+
     public void setGuideChannel(int channel) {
         ensureNotReleased();
         synchronized (synthLock) {
