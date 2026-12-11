@@ -42,6 +42,7 @@ public final class NativeSynth {
         Reverb.INSTANCE.setSampleRate(sampleRate);
         Clarity.INSTANCE.setSampleRate(sampleRate);
         Equalizer.INSTANCE.setSampleRate(sampleRate);
+        DynamicsProcessor.INSTANCE.setSampleRate(sampleRate);
         setupNative(sampleRate);
     }
 
@@ -51,6 +52,7 @@ public final class NativeSynth {
         }
         Chorus.INSTANCE.clearTail();
         Reverb.INSTANCE.clearTail();
+        DynamicsProcessor.INSTANCE.newSong();
         return loadEventsNative(times, data, durationMs);
     }
 
@@ -70,12 +72,14 @@ public final class NativeSynth {
         Reverb.INSTANCE.process(output, frames);
         Clarity.INSTANCE.process(output, frames);
         Equalizer.INSTANCE.process(output, frames);
+        DynamicsProcessor.INSTANCE.process(output, frames);
         StereoBalance.INSTANCE.process(output, frames);
     }
 
     public void seek(long milliseconds) {
         Chorus.INSTANCE.clearTail();
         Reverb.INSTANCE.clearTail();
+        DynamicsProcessor.INSTANCE.clearTail();
         seekNative(milliseconds);
     }
 
