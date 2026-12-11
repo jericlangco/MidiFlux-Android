@@ -1,0 +1,58 @@
+name: Inspect Original MidiOke Audio Sources
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download the previously published original source archive
+        run: |
+          curl -fL --retry 3 --retry-delay 2 \
+            "https://github.com/jericlangco/Other-Karaoke-MIDI-Files/releases/download/midi-files-v1.0/all-files.zip" \
+            -o /tmp/all-files.zip
+          sha256sum /tmp/all-files.zip
+          unzip -tq /tmp/all-files.zip
+
+      - name: Extract only original audio source and bytecode references
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import json, re
+          source = Path('/tmp/all-files.zip')
+          out = Path('original-audio-reference')
+          out.mkdir()
+          wanted = {'SynthEngine','NativeSynth','Equalizer','Clarity','Reverb','Chorus','DynamicsProcessor','VocalPcmMixer','SmartRhythmEngine','PcmSfxMixer','ParsedSong'}
+          found = []
+          with ZipFile(source) as z:
+              for info in z.infolist():
+                  if info.is_dir():
+                      continue
+                  name = Path(info.filename).name
+                  match = re.match(r'^([A-Za-z0-9_$]+)\.(java|kt|smali|class)$', name)
+                  if not match or match.group(1) not in wanted:
+                      continue
+                  target = out / info.filename
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  with z.open(info) as src, target.open('wb') as dst:
+                      dst.write(src.read())
+                  found.append({'archive_path':info.filename,'bytes':info.file_size,'saved_as':str(target)})
+          (out/'source-index.json').write_text(json.dumps(found,indent=2))
+          print(json.dumps({'matched_files':len(found),'files':found},indent=2))
+          if not found:
+              raise SystemExit('No matching original audio source files were found in all-files.zip')
+          PY
+
+      - name: Upload extracted original references
+        uses: actions/upload-artifact@v4
+        with:
+          name: MidiOke-v3.4.2-original-audio-reference
+          path: original-audio-reference/
+          if-no-files-found: error
+          retention-days: 7
