@@ -115,16 +115,12 @@ public final class Chorus {
         mask = size - 1;
         writeIndex = 0;
         builtRate = rate;
-        phaseLeft = 0.0f;
-        phaseRight = 1.7f;
     }
 
     private static void clearBuffers() {
         Arrays.fill(bufferLeft, 0.0f);
         Arrays.fill(bufferRight, 0.0f);
         writeIndex = 0;
-        phaseLeft = 0.0f;
-        phaseRight = 1.7f;
     }
 
     private static short clampToPcm(float value) {
