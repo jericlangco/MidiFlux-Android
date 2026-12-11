@@ -236,8 +236,10 @@ public final class VocalPcmMixer {
         if (!Double.isNaN(lastEnd) && Math.abs(startMs - lastEnd) > 60.0d) reset = true;
         boolean exact = semitones == 0
                 && Math.abs((rate * msPerFrame / 1000.0d) - 1.0d) < 0.002d;
-        if (exact != lastExact) lastExact = exact;
-        else if (!reset) reset = false;
+        if (exact != lastExact) {
+            lastExact = exact;
+            reset = true;
+        }
         if (reset) {
             clearGrains();
             fadeLeft = exact ? FADE : 0;
