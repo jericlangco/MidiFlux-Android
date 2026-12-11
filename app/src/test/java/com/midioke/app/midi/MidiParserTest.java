@@ -50,6 +50,22 @@ public class MidiParserTest {
                 () -> MidiParser.INSTANCE.parse(new byte[] {1, 2, 3}, true));
     }
 
+    @Test
+    public void rejectsFormatTwoInsteadOfMergingIndependentSequences() throws Exception {
+        byte[] midi = sampleMidi();
+        midi[9] = 2;
+        assertThrows(IllegalArgumentException.class,
+                () -> MidiParser.INSTANCE.parse(midi, true));
+    }
+
+    @Test
+    public void rejectsFormatZeroWithMultipleDeclaredTracks() throws Exception {
+        byte[] midi = sampleMidi();
+        midi[11] = 2;
+        assertThrows(IllegalArgumentException.class,
+                () -> MidiParser.INSTANCE.parse(midi, true));
+    }
+
     private static byte[] sampleMidi() throws IOException {
         ByteArrayOutputStream track = new ByteArrayOutputStream();
         meta(track, 0, 0x51, new byte[] {0x07, (byte) 0xA1, 0x20});
