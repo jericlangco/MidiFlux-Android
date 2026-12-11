@@ -37,6 +37,19 @@ public class MidiParserTest {
     }
 
     @Test
+    public void nativeEventPackingMatchesMidiOkeForAllSupportedChannelMessages() throws Exception {
+        ParsedSong song = MidiParser.INSTANCE.parse(sampleMidiWithChannelEvents(), true);
+        int[] packed = song.getEventData();
+
+        assertEquals(5, packed.length);
+        assertEquals((9 << 24) | (60 << 8) | 100, packed[0]);
+        assertEquals((12 << 24) | (1 << 16) | (5 << 8), packed[1]);
+        assertEquals((11 << 24) | (2 << 16) | (7 << 8) | 99, packed[2]);
+        assertEquals((14 << 24) | (3 << 16) | (1 << 8) | 2, packed[3]);
+        assertEquals((8 << 24) | (60 << 8), packed[4]);
+    }
+
+    @Test
     public void canSkipNativeEventArrayGeneration() throws Exception {
         ParsedSong song = MidiParser.INSTANCE.parse(sampleMidi(), false);
         assertEquals(1, song.getMelody().size());
@@ -103,6 +116,42 @@ public class MidiParserTest {
         System.arraycopy(encodedLength, 0, malformed, 18, 4);
         assertThrows(IllegalArgumentException.class,
                 () -> MidiParser.INSTANCE.parse(malformed, true));
+    }
+
+    private static byte[] sampleMidiWithChannelEvents() throws IOException {
+        ByteArrayOutputStream track = new ByteArrayOutputStream();
+        meta(track, 0, 0x51, new byte[] {0x07, (byte) 0xA1, 0x20});
+        track.write(0);
+        track.write(0x90);
+        track.write(60);
+        track.write(100);
+        track.write(0);
+        track.write(0xC1);
+        track.write(5);
+        track.write(0);
+        track.write(0xB2);
+        track.write(7);
+        track.write(99);
+        track.write(0);
+        track.write(0xE3);
+        track.write(1);
+        track.write(2);
+        writeVlq(track, 96);
+        track.write(0x80);
+        track.write(60);
+        track.write(0);
+        meta(track, 0, 0x2f, new byte[0]);
+
+        ByteArrayOutputStream midi = new ByteArrayOutputStream();
+        midi.write("MThd".getBytes(StandardCharsets.US_ASCII));
+        writeU32(midi, 6);
+        writeU16(midi, 0);
+        writeU16(midi, 1);
+        writeU16(midi, 96);
+        midi.write("MTrk".getBytes(StandardCharsets.US_ASCII));
+        writeU32(midi, track.size());
+        track.writeTo(midi);
+        return midi.toByteArray();
     }
 
     private static byte[] sampleMidi() throws IOException {
