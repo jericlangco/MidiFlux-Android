@@ -66,6 +66,27 @@ public class MidiParserTest {
                 () -> MidiParser.INSTANCE.parse(midi, true));
     }
 
+    @Test
+    public void rejectsVariableLengthQuantitiesLongerThanFourBytes() throws Exception {
+        byte[] original = sampleMidi();
+        byte[] malformed = new byte[original.length + 3];
+        System.arraycopy(original, 0, malformed, 0, 22);
+        malformed[22] = (byte) 0x81;
+        malformed[23] = (byte) 0x80;
+        malformed[24] = (byte) 0x80;
+        malformed[25] = (byte) 0x80;
+        System.arraycopy(original, 23, malformed, 26, original.length - 23);
+        int originalTrackLength = ((original[18] & 255) << 24)
+                | ((original[19] & 255) << 16)
+                | ((original[20] & 255) << 8) | (original[21] & 255);
+        ByteArrayOutputStream length = new ByteArrayOutputStream();
+        writeU32(length, originalTrackLength + 3);
+        byte[] encodedLength = length.toByteArray();
+        System.arraycopy(encodedLength, 0, malformed, 18, 4);
+        assertThrows(IllegalArgumentException.class,
+                () -> MidiParser.INSTANCE.parse(malformed, true));
+    }
+
     private static byte[] sampleMidi() throws IOException {
         ByteArrayOutputStream track = new ByteArrayOutputStream();
         meta(track, 0, 0x51, new byte[] {0x07, (byte) 0xA1, 0x20});
