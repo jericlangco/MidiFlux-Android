@@ -16,6 +16,7 @@ public final class Mp3PcmDecoder {
     public static final Mp3PcmDecoder INSTANCE = new Mp3PcmDecoder();
     private static final long TIMEOUT_US = 10000L;
     private static final int MAX_PCM_SAMPLES = 40_000_000;
+    private static final long MONO_ABOVE_SHORTS = 24_000_000L;
     private static final long MAX_DECODE_MS = 120_000L;
     private Mp3PcmDecoder() {}
 
@@ -45,6 +46,9 @@ public final class Mp3PcmDecoder {
 
             int sampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE);
             int channels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+            long durationUs = inputFormat.containsKey("durationUs") ? inputFormat.getLong("durationUs") : 0L;
+            boolean downmixStereo = channels == 2 && durationUs > 0L
+                    && ((durationUs / 1_000_000.0d) * sampleRate * channels) > MONO_ABOVE_SHORTS;
             if (sampleRate < 8000 || sampleRate > 192000 || channels < 1 || channels > 8) {
                 throw new IOException("Unsupported audio format");
             }
@@ -83,6 +87,9 @@ public final class Mp3PcmDecoder {
                     channels = outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
                     if (sampleRate < 8000 || sampleRate > 192000 || channels < 1 || channels > 8) {
                         throw new IOException("Decoder returned an unsupported audio format");
+                    }
+                    if (count == 0 && channels == 2 && durationUs > 0L) {
+                        downmixStereo = ((durationUs / 1_000_000.0d) * sampleRate * channels) > MONO_ABOVE_SHORTS;
                     }
                     if (outputFormat.containsKey("pcm-encoding")) encoding = outputFormat.getInteger("pcm-encoding");
                 } else if (outputIndex >= 0) {
@@ -131,6 +138,15 @@ public final class Mp3PcmDecoder {
                             values = stereo.length;
                             channels = 2;
                         }
+                        if (channels == 2 && downmixStereo) {
+                            int frames = values / 2;
+                            short[] mono = new short[frames];
+                            for (int frame = 0; frame < frames; frame++) {
+                                mono[frame] = (short)(((int) block[frame * 2] + (int) block[frame * 2 + 1]) / 2);
+                            }
+                            block = mono;
+                            values = mono.length;
+                        }
                         if ((long)count + values > MAX_PCM_SAMPLES) throw new IOException("Audio file is too large to decode");
                         if (count + values > samples.length) {
                             int newSize = Math.max(count + values, Math.min(MAX_PCM_SAMPLES, samples.length * 2));
@@ -143,7 +159,7 @@ public final class Mp3PcmDecoder {
                     codec.releaseOutputBuffer(outputIndex, false);
                 }
             }
-            int finalChannels = channels > 1 ? 2 : 1;
+            int finalChannels = channels == 2 && downmixStereo ? 1 : (channels > 1 ? 2 : 1);
             count -= count % finalChannels;
             if (count <= 0) throw new IOException("Audio file decoded no PCM samples");
             return new DecodedPcm(Arrays.copyOf(samples, count), count, sampleRate, finalChannels);
