@@ -61,6 +61,7 @@ public final class NativeSynth {
         }
         renderRaw(output, frames);
         Chorus.INSTANCE.process(output, frames);
+        Reverb.INSTANCE.process(output, frames);
         StereoBalance.INSTANCE.process(output, frames);
     }
 
