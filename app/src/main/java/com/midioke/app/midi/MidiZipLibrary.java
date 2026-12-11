@@ -142,15 +142,25 @@ public final class MidiZipLibrary implements AutoCloseable {
 
         String hash = hex(digest.digest());
         File stored = new File(directory, hash + ".zip");
-        if (stored.exists()) {
+        if (stored.isFile() && fileMatchesHash(stored, hash)) {
             staging.delete();
-        } else if (!staging.renameTo(stored)) {
-            try (FileInputStream input = new FileInputStream(staging);
-                 FileOutputStream output = new FileOutputStream(stored)) {
-                copyLimited(input, output);
-                output.getFD().sync();
-            } finally {
+        } else {
+            if (stored.exists() && !stored.delete()) {
                 staging.delete();
+                throw new IOException("Could not replace a damaged saved archive");
+            }
+            if (!staging.renameTo(stored)) {
+                try (FileInputStream input = new FileInputStream(staging);
+                     FileOutputStream output = new FileOutputStream(stored)) {
+                    copyLimited(input, output);
+                    output.getFD().sync();
+                } finally {
+                    staging.delete();
+                }
+            }
+            if (!fileMatchesHash(stored, hash)) {
+                stored.delete();
+                throw new IOException("Saved archive failed its SHA-256 verification");
             }
         }
 
@@ -194,14 +204,20 @@ public final class MidiZipLibrary implements AutoCloseable {
         }
     }
 
-    public static MidiZipLibrary openStored(StoredArchive archive) throws IOException {
+    public static MidiZipLibrary openStored(Context context, StoredArchive archive) throws IOException {
         if (archive == null) throw new IllegalArgumentException("A saved archive is required");
-        File file = new File(archive.getPath());
-        if (!file.isFile() || !file.getCanonicalPath().startsWith(file.getParentFile().getCanonicalPath() + File.separator)) {
-            throw new IOException("Saved ZIP archive is missing or has an invalid path");
+        String hash = archive.getHash();
+        if (hash == null || !hash.matches("[0-9a-f]{64}")) {
+            throw new IOException("Saved library has an invalid SHA-256 identifier");
+        }
+        File expected = new File(libraryDirectory(context), hash + ".zip");
+        File supplied = new File(archive.getPath());
+        if (!supplied.getCanonicalFile().equals(expected.getCanonicalFile())
+                || !fileMatchesHash(expected, hash)) {
+            throw new IOException("Saved ZIP archive is missing, damaged, or has an invalid path");
         }
         try {
-            return new MidiZipLibrary(file, false);
+            return new MidiZipLibrary(expected, false);
         } catch (ZipException error) {
             throw new IOException("Could not open saved ZIP archive", error);
         }
@@ -230,12 +246,22 @@ public final class MidiZipLibrary implements AutoCloseable {
                     .put("songCount", archive.getSongCount())
                     .put("importedAt", archive.getImportedAt()));
             File temporary = new File(directory, INDEX_FILE + ".tmp");
-            try (FileOutputStream output = new FileOutputStream(temporary)) {
-                output.write(updated.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                output.getFD().sync();
+            try {
+                try (FileOutputStream output = new FileOutputStream(temporary)) {
+                    output.write(updated.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    output.getFD().sync();
+                }
+                try {
+                    java.nio.file.Files.move(temporary.toPath(), index.toPath(),
+                            java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                    java.nio.file.Files.move(temporary.toPath(), index.toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                if (temporary.exists()) temporary.delete();
             }
-            if (index.exists() && !index.delete()) throw new IOException("Could not replace offline library index");
-            if (!temporary.renameTo(index)) throw new IOException("Could not save offline library index");
         } catch (IOException error) {
             throw error;
         } catch (Exception error) {
@@ -284,6 +310,17 @@ public final class MidiZipLibrary implements AutoCloseable {
         StringBuilder out = new StringBuilder(bytes.length * 2);
         for (byte value : bytes) out.append(String.format(Locale.ROOT, "%02x", value & 0xff));
         return out.toString();
+    }
+
+    private static boolean fileMatchesHash(File file, String expectedHash) throws IOException {
+        if (!file.isFile() || file.length() <= 0 || file.length() > MAX_ARCHIVE_BYTES) return false;
+        MessageDigest digest = sha256();
+        try (InputStream input = new FileInputStream(file)) {
+            byte[] buffer = new byte[32768];
+            int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+        }
+        return expectedHash.equals(hex(digest.digest()));
     }
 
     private static boolean fileMatches(File file, long expectedSize, String expectedHash) throws IOException {
