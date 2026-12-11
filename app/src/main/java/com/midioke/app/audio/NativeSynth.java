@@ -60,6 +60,7 @@ public final class NativeSynth {
             throw new IllegalArgumentException("Output must hold stereo PCM for the requested frames");
         }
         renderRaw(output, frames);
+        Chorus.INSTANCE.process(output, frames);
         StereoBalance.INSTANCE.process(output, frames);
     }
 
