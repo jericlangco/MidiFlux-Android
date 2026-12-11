@@ -488,8 +488,8 @@ public final class SynthEngine {
                                             NativeSynth.INSTANCE.seek(songMs2);
                                             Unit unit = Unit.INSTANCE;
                                             try {
-                                            } catch (Throwable th) {
-                                                th = th;
+                                            } catch (Throwable innerFailure) {
+                                                th = innerFailure;
                                                 z = false;
                                             }
                                         } catch (Throwable th2) {
