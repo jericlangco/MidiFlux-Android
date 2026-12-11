@@ -10,6 +10,11 @@ package com.midioke.app.audio;
  */
 public final class NativeSynth {
     public static final NativeSynth INSTANCE = new NativeSynth();
+    private static final float[] baseGain = new float[16];
+
+    static {
+        java.util.Arrays.fill(baseGain, 1.0f);
+    }
 
     static {
         System.loadLibrary("midioke");
@@ -53,6 +58,8 @@ public final class NativeSynth {
         Chorus.INSTANCE.clearTail();
         Reverb.INSTANCE.clearTail();
         DynamicsProcessor.INSTANCE.newSong();
+        Mixer.INSTANCE.analyze(data);
+        applyMixer();
         return loadEventsNative(times, data, durationMs);
     }
 
@@ -84,12 +91,22 @@ public final class NativeSynth {
     }
 
     public void setGuideChannel(int channel) {
+        Mixer.INSTANCE.setGuide(channel);
         setGuideChannelNative(channel);
     }
 
     public void setChannelGain(int channel, float gain) {
         if (channel >= 0 && channel < 16) {
-            setChannelGainNative(channel, gain);
+            baseGain[channel] = gain;
+            pushGain(channel);
         }
+    }
+
+    public void applyMixer() {
+        for (int channel = 0; channel < 16; channel++) pushGain(channel);
+    }
+
+    private void pushGain(int channel) {
+        setChannelGainNative(channel, baseGain[channel] * Mixer.INSTANCE.factor(channel));
     }
 }
