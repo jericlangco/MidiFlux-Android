@@ -238,19 +238,19 @@ class MainActivity : ComponentActivity() {
         fun addEffect(key: String, title: String, defaultLevel: Float) {
             val enabled = CheckBox(this).apply {
                 text = title
-                isChecked = prefs.getBoolean("\${key}_enabled", true)
+                isChecked = prefs.getBoolean("${key}_enabled", true)
                 setTextColor(Color.WHITE)
                 textSize = 15f
             }
             val levelLabel = TextView(this).apply {
-                text = "Effect level: \${prefs.getInt("\${key}_level_percent", (defaultLevel * 100f).toInt())}%"
+                text = "Effect level: ${prefs.getInt("${key}_level_percent", (defaultLevel * 100f).toInt())}%"
                 setTextColor(Color.LTGRAY)
                 textSize = 12f
                 setPadding(0, 2, 0, 0)
             }
             val slider = SeekBar(this).apply {
                 max = 100
-                progress = prefs.getInt("\${key}_level_percent", (defaultLevel * 100f).toInt()).coerceIn(0, 100)
+                progress = prefs.getInt("${key}_level_percent", (defaultLevel * 100f).toInt()).coerceIn(0, 100)
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
                         levelLabel.text = "Effect level: $progress%"
@@ -296,8 +296,8 @@ class MainActivity : ComponentActivity() {
 
                 val editor = prefs.edit()
                 for ((key, pair) in controls) {
-                    editor.putBoolean("\${key}_enabled", pair.first.isChecked)
-                    editor.putInt("\${key}_level_percent", pair.second.progress)
+                    editor.putBoolean("${key}_enabled", pair.first.isChecked)
+                    editor.putInt("${key}_level_percent", pair.second.progress)
                 }
                 editor.apply()
                 statusView?.text = "Audio effects settings applied"
