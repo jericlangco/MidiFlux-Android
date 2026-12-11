@@ -108,6 +108,8 @@ public final class SynthEngine implements AutoCloseable {
         synchronized (stateLock) {
             synchronized (synthLock) {
                 synth.loadEvents(song.getEventTimes(), song.getEventData(), song.getDurationMs());
+                // MidiOke sets the song's melody/guide channel after loading events.
+                synth.setGuideChannel(song.getMelodyChannel());
             }
             currentSong = song;
             durationMs = Math.max(0L, song.getDurationMs());
