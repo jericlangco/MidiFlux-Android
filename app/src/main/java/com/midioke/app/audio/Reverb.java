@@ -25,7 +25,7 @@ public final class Reverb {
 
     private static volatile boolean enabled = true;
     private static volatile float level = DEFAULT_LEVEL;
-    private static volatile int sampleRate = 44100;
+    private static volatile int sampleRate = 48000;
     private static volatile boolean flush;
 
     private static int builtRate;
