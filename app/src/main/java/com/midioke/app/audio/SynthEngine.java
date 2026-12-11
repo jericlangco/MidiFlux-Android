@@ -340,6 +340,17 @@ public final class SynthEngine implements AutoCloseable {
         return Math.max(0L, playbackHead - halOffsetFrames);
     }
 
+    private int mixerLatencyMs(AudioTrack track) {
+        try {
+            Object value = AudioTrack.class.getMethod("getLatency").invoke(track);
+            int latency = value instanceof Integer ? (Integer) value : 0;
+            int bufferMs = (track.getBufferSizeInFrames() * 1000) / Math.max(1, trackRate);
+            return Math.min(600, Math.max(0, latency - bufferMs));
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
     private void ensureAudioTrack() {
         if (audioTrack != null && audioTrack.getState() == AudioTrack.STATE_INITIALIZED) return;
         int minimum = AudioTrack.getMinBufferSize(sampleRate,
@@ -367,16 +378,17 @@ public final class SynthEngine implements AutoCloseable {
             throw new IllegalStateException("Android could not initialize the audio output");
         }
         int actualRate = audioTrack.getSampleRate();
-        if (actualRate >= 8000 && actualRate <= 192000) {
-            trackRate = actualRate;
-            totalFramesWritten = 0L;
-            halOffsetFrames = ((long) actualRate * 100L) / 1000L;
-            halLearned = false;
-            if (actualRate != sampleRate) {
-                synchronized (synthLock) {
-                    synth.setup(actualRate);
-                }
-            }
+        if (actualRate < 8000 || actualRate > 192000) actualRate = sampleRate;
+        trackRate = actualRate;
+        totalFramesWritten = 0L;
+        if (!halLearned) {
+            int latencyMs = mixerLatencyMs(audioTrack);
+            halOffsetFrames = ((long) Math.max(latencyMs, 100) * actualRate) / 1000L;
+        }
+        // MidiOke v3.4.2 reconfigures the native synth for the negotiated
+        // AudioTrack rate every time a track is built, even when unchanged.
+        synchronized (synthLock) {
+            synth.setup(actualRate);
         }
     }
 
