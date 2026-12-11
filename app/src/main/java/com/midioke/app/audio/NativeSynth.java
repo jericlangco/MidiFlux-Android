@@ -43,10 +43,11 @@ public final class NativeSynth {
     public native void setTranspose(int semitones);
 
     public void setup(int sampleRate) {
-        Chorus.INSTANCE.setSampleRate(sampleRate);
-        Reverb.INSTANCE.setSampleRate(sampleRate);
-        Clarity.INSTANCE.setSampleRate(sampleRate);
+        // Keep the same processor setup order as MidiOke v3.4.2.
         Equalizer.INSTANCE.setSampleRate(sampleRate);
+        Clarity.INSTANCE.setSampleRate(sampleRate);
+        Reverb.INSTANCE.setSampleRate(sampleRate);
+        Chorus.INSTANCE.setSampleRate(sampleRate);
         DynamicsProcessor.INSTANCE.setSampleRate(sampleRate);
         VocalPcmMixer.INSTANCE.setSampleRate(sampleRate);
         setupNative(sampleRate);
