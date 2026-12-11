@@ -477,11 +477,6 @@ public final class SynthEngine implements AutoCloseable {
     }
 
     /**
-     * Mirrors MidiOke's 48-block load window and underrun-triggered quality
-     * fallback. It only lowers native quality when the engine reports that
-     * high-quality mode is active; a new song may restore it, up to twice.
-     */
-    /**
      * Match MidiOke's four-block prefill before starting AudioTrack. This
      * prevents the output track from beginning empty and immediately underrunning.
      */
@@ -549,7 +544,13 @@ public final class SynthEngine implements AutoCloseable {
                     AudioTrack.WRITE_BLOCKING);
             if (written < 0) return false;
             if (written == 0) {
-                Thread.yield();
+                try {
+                    Thread.sleep(2L);
+                } catch (InterruptedException interrupted) {
+                    if (released.get()) return false;
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
                 continue;
             }
             offset += written;
