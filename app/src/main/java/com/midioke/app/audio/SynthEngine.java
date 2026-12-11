@@ -412,6 +412,9 @@ public final class SynthEngine implements AutoCloseable {
         // AudioTrack rate every time a track is built, even when unchanged.
         synchronized (synthLock) {
             synth.setup(actualRate);
+            // MidiOke reapplies the current playback speed after rebuilding
+            // the native output configuration.
+            synth.setSpeed(speed);
         }
     }
 
