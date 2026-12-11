@@ -751,11 +751,11 @@ public final class SynthEngine {
                                     try {
                                         try {
                                             if (longRef.element == 0) {
-                                                ?? r3 = z4;
+                                                int r3 = 0;
                                                 while (true) {
                                                     if (r3 < 4 && synthEngine.running && synthEngine.wantPlay && synthEngine.seekReq < j6) {
                                                         z6 = true;
-                                                        ?? r28 = r3;
+                                                        int r28 = r3;
                                                         arrayList2 = arrayList;
                                                         longRef2 = longRef;
                                                         booleanRef4 = booleanRef;
@@ -774,7 +774,7 @@ public final class SynthEngine {
                                                         arrayList = arrayList2;
                                                         booleanRef3 = booleanRef6;
                                                         j6 = 0;
-                                                        r3 = (r28 == true ? 1 : 0) + 1;
+                                                        r3 = r28 + 1;
                                                     } else {
                                                         arrayList2 = arrayList;
                                                         longRef2 = longRef;
