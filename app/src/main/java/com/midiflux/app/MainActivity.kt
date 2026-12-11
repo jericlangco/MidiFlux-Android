@@ -29,6 +29,10 @@ import androidx.work.WorkManager
 import com.midiflux.app.MidiLibraryDownloadWorker
 import com.midioke.app.audio.SynthEngine
 import com.midioke.app.audio.Equalizer
+import com.midioke.app.audio.Chorus
+import com.midioke.app.audio.Reverb
+import com.midioke.app.audio.Clarity
+import com.midioke.app.audio.DynamicsProcessor
 import com.midioke.app.midi.MidiParser
 import com.midioke.app.midi.MidiZipLibrary
 import com.midioke.app.midi.ParsedSong
@@ -171,12 +175,18 @@ class MainActivity : ComponentActivity() {
         }
         root.addView(onlineButton)
         root.addView(equalizerButton)
+        val effectsButton = Button(this).apply {
+            text = "Audio effects settings"
+            setOnClickListener { showAudioEffectsSettings() }
+        }
+        root.addView(effectsButton)
         root.addView(playButton)
         root.addView(seekBar)
         root.addView(timeView)
         setContentView(root)
 
         restoreEqualizerSettings()
+        restoreAudioEffectsSettings()
 
         handler.post(progressUpdater)
         observeOnlineLibraryDownload()
@@ -194,6 +204,106 @@ class MainActivity : ComponentActivity() {
             Equalizer.INSTANCE.selectPreset(presetId)
         }
         Equalizer.INSTANCE.setEnabled(prefs.getBoolean("eq_enabled", true))
+    }
+
+    private fun restoreAudioEffectsSettings() {
+        val prefs = getSharedPreferences("midiflux_audio_effects", MODE_PRIVATE)
+        Chorus.INSTANCE.configure(
+            prefs.getBoolean("chorus_enabled", true),
+            prefs.getInt("chorus_level_percent", (Chorus.DEFAULT_LEVEL * 100f).toInt()) / 100f
+        )
+        Reverb.INSTANCE.configure(
+            prefs.getBoolean("reverb_enabled", true),
+            prefs.getInt("reverb_level_percent", (Reverb.DEFAULT_LEVEL * 100f).toInt()) / 100f
+        )
+        Clarity.INSTANCE.configure(
+            prefs.getBoolean("clarity_enabled", true),
+            prefs.getInt("clarity_level_percent", (Clarity.DEFAULT_LEVEL * 100f).toInt()) / 100f
+        )
+        DynamicsProcessor.INSTANCE.setEnabled(prefs.getBoolean("dynamics_enabled", true))
+        DynamicsProcessor.INSTANCE.setLevel(
+            prefs.getInt("dynamics_level_percent", (DynamicsProcessor.DEFAULT_LEVEL * 100f).toInt()) / 100f
+        )
+    }
+
+    private fun showAudioEffectsSettings() {
+        val prefs = getSharedPreferences("midiflux_audio_effects", MODE_PRIVATE)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(28, 12, 28, 12)
+            setBackgroundColor(Color.rgb(20, 29, 48))
+        }
+        val controls = LinkedHashMap<String, Pair<CheckBox, SeekBar>>()
+
+        fun addEffect(key: String, title: String, defaultLevel: Float) {
+            val enabled = CheckBox(this).apply {
+                text = title
+                isChecked = prefs.getBoolean("\${key}_enabled", true)
+                setTextColor(Color.WHITE)
+                textSize = 15f
+            }
+            val levelLabel = TextView(this).apply {
+                text = "Effect level: \${prefs.getInt("\${key}_level_percent", (defaultLevel * 100f).toInt())}%"
+                setTextColor(Color.LTGRAY)
+                textSize = 12f
+                setPadding(0, 2, 0, 0)
+            }
+            val slider = SeekBar(this).apply {
+                max = 100
+                progress = prefs.getInt("\${key}_level_percent", (defaultLevel * 100f).toInt()).coerceIn(0, 100)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        levelLabel.text = "Effect level: $progress%"
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {}
+                })
+            }
+            content.addView(enabled)
+            content.addView(levelLabel)
+            content.addView(slider)
+            val divider = View(this).apply {
+                setBackgroundColor(Color.rgb(62, 76, 98))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 1
+                ).apply { topMargin = 12; bottomMargin = 12 }
+            }
+            content.addView(divider)
+            controls[key] = Pair(enabled, slider)
+        }
+
+        addEffect("chorus", "Chorus", Chorus.DEFAULT_LEVEL)
+        addEffect("reverb", "Reverb", Reverb.DEFAULT_LEVEL)
+        addEffect("clarity", "Clarity", Clarity.DEFAULT_LEVEL)
+        addEffect("dynamics", "Dynamics processor", DynamicsProcessor.DEFAULT_LEVEL)
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(content)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Audio effects")
+            .setView(scroll)
+            .setPositiveButton("Apply") { _, _ ->
+                fun isEffectEnabled(key: String) = controls[key]!!.first.isChecked
+                fun effectLevel(key: String) = controls[key]!!.second.progress / 100f
+
+                Chorus.INSTANCE.configure(isEffectEnabled("chorus"), effectLevel("chorus"))
+                Reverb.INSTANCE.configure(isEffectEnabled("reverb"), effectLevel("reverb"))
+                Clarity.INSTANCE.configure(isEffectEnabled("clarity"), effectLevel("clarity"))
+                DynamicsProcessor.INSTANCE.setEnabled(isEffectEnabled("dynamics"))
+                DynamicsProcessor.INSTANCE.setLevel(effectLevel("dynamics"))
+
+                val editor = prefs.edit()
+                for ((key, pair) in controls) {
+                    editor.putBoolean("\${key}_enabled", pair.first.isChecked)
+                    editor.putInt("\${key}_level_percent", pair.second.progress)
+                }
+                editor.apply()
+                statusView?.text = "Audio effects settings applied"
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun showEqualizerSettings() {
