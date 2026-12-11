@@ -46,6 +46,7 @@ public final class SynthEngine implements AutoCloseable {
     public SynthEngine(Context context) throws IOException {
         if (context == null) throw new IllegalArgumentException("Context must not be null");
         Context app = context.getApplicationContext();
+        Mixer.INSTANCE.init(app);
         File soundFont = installSoundFont(app);
         synchronized (synthLock) {
             synth.setup(SAMPLE_RATE);
