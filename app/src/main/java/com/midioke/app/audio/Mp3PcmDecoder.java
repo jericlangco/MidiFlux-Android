@@ -3,6 +3,7 @@ package com.midioke.app.audio;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
+import android.os.SystemClock;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -14,7 +15,8 @@ import java.util.Arrays;
 public final class Mp3PcmDecoder {
     public static final Mp3PcmDecoder INSTANCE = new Mp3PcmDecoder();
     private static final long TIMEOUT_US = 10000L;
-    private static final int MAX_PCM_SAMPLES = 100_000_000;
+    private static final int MAX_PCM_SAMPLES = 40_000_000;
+    private static final long MAX_DECODE_MS = 120_000L;
     private Mp3PcmDecoder() {}
 
     public DecodedPcm decodeFile(String path) throws IOException {
@@ -52,7 +54,11 @@ public final class Mp3PcmDecoder {
             boolean outputDone = false;
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             int encoding = 2;
+            long decodeDeadline = SystemClock.elapsedRealtime() + MAX_DECODE_MS;
             while (!outputDone) {
+                if (SystemClock.elapsedRealtime() >= decodeDeadline) {
+                    throw new IOException("Audio decoding exceeded the 120-second safety limit");
+                }
                 if (!inputDone) {
                     int inputIndex = codec.dequeueInputBuffer(TIMEOUT_US);
                     if (inputIndex >= 0) {
@@ -75,6 +81,9 @@ public final class Mp3PcmDecoder {
                     MediaFormat outputFormat = codec.getOutputFormat();
                     sampleRate = outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE);
                     channels = outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                    if (sampleRate < 8000 || sampleRate > 192000 || channels < 1 || channels > 8) {
+                        throw new IOException("Decoder returned an unsupported audio format");
+                    }
                     if (outputFormat.containsKey("pcm-encoding")) encoding = outputFormat.getInteger("pcm-encoding");
                 } else if (outputIndex >= 0) {
                     if (info.size > 0) {
