@@ -257,7 +257,7 @@ class MainActivity : ComponentActivity() {
                     gravity = Gravity.CENTER_VERTICAL
                 }
                 val name = TextView(this@MainActivity).apply {
-                    text = "\${frequencies[i]} Hz"
+                    text = "${frequencies[i]} Hz"
                     setTextColor(Color.WHITE)
                     textSize = 13f
                 }
@@ -327,7 +327,7 @@ class MainActivity : ComponentActivity() {
                 for (i in 0 until Equalizer.BANDS) editor.putFloat("eq_band_$i", workingGains[i])
                 editor.apply()
                 statusView?.text = if (enabled.isChecked) {
-                    "Equalizer enabled: \${if (selectedId == Equalizer.CUSTOM) "Custom" else presets[selectedPosition].getLabel()}"
+                    "Equalizer enabled: ${if (selectedId == Equalizer.CUSTOM) "Custom" else presets[selectedPosition].getLabel()}"
                 } else "Equalizer disabled"
             }
             .setNegativeButton("Cancel", null)
