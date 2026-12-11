@@ -167,6 +167,11 @@ public final class MidiZipLibrary implements AutoCloseable {
         MidiZipLibrary library;
         try {
             library = new MidiZipLibrary(stored, false);
+            if (library.getEntries().isEmpty()) {
+                library.close();
+                stored.delete();
+                throw new IOException("The selected ZIP contains no supported MIDI or KAR songs");
+            }
         } catch (IOException | RuntimeException error) {
             stored.delete();
             throw error;
@@ -193,9 +198,14 @@ public final class MidiZipLibrary implements AutoCloseable {
         try {
             JSONArray array = new JSONArray(readText(index));
             ArrayList<StoredArchive> result = new ArrayList<>();
+            File directory = libraryDirectory(context).getCanonicalFile();
             for (int i = 0; i < array.length(); i++) {
                 StoredArchive archive = new StoredArchive(array.getJSONObject(i));
-                if (new File(archive.getPath()).isFile()) result.add(archive);
+                String hash = archive.getHash();
+                if (hash == null || !hash.matches("[0-9a-f]{64}")) continue;
+                File expected = new File(directory, hash + ".zip").getCanonicalFile();
+                File supplied = new File(archive.getPath()).getCanonicalFile();
+                if (expected.equals(supplied) && expected.isFile()) result.add(archive);
             }
             result.sort((a, b) -> Long.compare(b.getImportedAt(), a.getImportedAt()));
             return Collections.unmodifiableList(result);
