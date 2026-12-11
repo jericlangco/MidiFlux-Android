@@ -196,7 +196,11 @@ class MainActivity : ComponentActivity() {
         root.addView(playButton)
         root.addView(seekBar)
         root.addView(timeView)
-        setContentView(root)
+        val screen = ScrollView(this).apply {
+            isFillViewport = true
+            addView(root)
+        }
+        setContentView(screen)
 
         Mixer.INSTANCE.init(applicationContext)
         restoreEqualizerSettings()
