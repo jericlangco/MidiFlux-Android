@@ -2,6 +2,7 @@ package com.midiflux.app
 
 import android.app.AlertDialog
 import android.content.Intent
+import android.provider.OpenableColumns
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -181,6 +182,11 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { showAudioEffectsSettings() }
         }
         root.addView(effectsButton)
+        val vocalButton = Button(this).apply {
+            text = "Vocal track settings"
+            setOnClickListener { showVocalTrackSettings() }
+        }
+        root.addView(vocalButton)
         root.addView(playButton)
         root.addView(seekBar)
         root.addView(timeView)
@@ -191,6 +197,172 @@ class MainActivity : ComponentActivity() {
 
         handler.post(progressUpdater)
         observeOnlineLibraryDownload()
+    }
+
+
+    private fun applySavedVocalSettings(player: SynthEngine) {
+        val prefs = getSharedPreferences("midiflux_vocal_settings", MODE_PRIVATE)
+        val path = prefs.getString("vocal_path", null)
+        if (path != null && java.io.File(path).isFile) player.loadVocalTrack(path)
+        player.setVocalVolume(prefs.getInt("vocal_volume", 80).coerceIn(0, 100) / 100f)
+        player.setVocalOffsetMs(prefs.getInt("vocal_offset_ms", 0).coerceIn(-1000, 1000))
+        player.setVocalTrim(prefs.getInt("vocal_trim_start_ms", 0).coerceAtLeast(0), prefs.getInt("vocal_trim_end_ms", 0).coerceAtLeast(0))
+        player.setVocalTranspose(prefs.getInt("vocal_transpose", 0).coerceIn(-12, 12))
+        if (prefs.getBoolean("vocal_enabled", false) && player.isPlaying()) player.playVocalTrack()
+        else player.pauseVocalTrack()
+    }
+
+    private fun showVocalTrackSettings() {
+        val prefs = getSharedPreferences("midiflux_vocal_settings", MODE_PRIVATE)
+        val filePath = prefs.getString("vocal_path", null)
+        val fileName = prefs.getString("vocal_name", null) ?: "No vocal file selected"
+        val enabled = CheckBox(this).apply {
+            text = "Mix vocal track during MIDI playback"
+            isChecked = prefs.getBoolean("vocal_enabled", false)
+            setTextColor(Color.WHITE)
+        }
+        val selectedFile = TextView(this).apply {
+            text = fileName
+            setTextColor(Color.rgb(91, 213, 255))
+            textSize = 13f
+            setPadding(0, 8, 0, 14)
+        }
+        val volumeLabel = TextView(this).apply { setTextColor(Color.LTGRAY); textSize = 12f }
+        val volume = SeekBar(this).apply {
+            max = 100
+            progress = prefs.getInt("vocal_volume", 80).coerceIn(0, 100)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) { volumeLabel.text = "Vocal volume: " + value + "%" }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }
+        volumeLabel.text = "Vocal volume: " + volume.progress + "%"
+
+        val offsetLabel = TextView(this).apply { setTextColor(Color.LTGRAY); textSize = 12f }
+        val offset = SeekBar(this).apply {
+            max = 2000
+            progress = prefs.getInt("vocal_offset_ms", 0).coerceIn(-1000, 1000) + 1000
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    val ms = value - 1000
+                    offsetLabel.text = "Sync offset: " + (if (ms > 0) "+" else "") + ms + " ms"
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }
+        offsetLabel.text = "Sync offset: " + prefs.getInt("vocal_offset_ms", 0).coerceIn(-1000, 1000) + " ms"
+
+        val transposeLabel = TextView(this).apply { setTextColor(Color.LTGRAY); textSize = 12f }
+        val transpose = SeekBar(this).apply {
+            max = 24
+            progress = prefs.getInt("vocal_transpose", 0).coerceIn(-12, 12) + 12
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    val semitones = value - 12
+                    transposeLabel.text = "Vocal pitch: " + (if (semitones > 0) "+" else "") + semitones + " semitones"
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }
+        transposeLabel.text = "Vocal pitch: " + prefs.getInt("vocal_transpose", 0).coerceIn(-12, 12) + " semitones"
+
+        val trimStart = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = "Trim start (ms)"
+            setSingleLine(true)
+            setText(prefs.getInt("vocal_trim_start_ms", 0).toString())
+        }
+        val trimEnd = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = "Trim end (ms, 0 = full track)"
+            setSingleLine(true)
+            setText(prefs.getInt("vocal_trim_end_ms", 0).toString())
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(28, 14, 28, 14)
+            setBackgroundColor(Color.rgb(20, 29, 48))
+            addView(enabled); addView(selectedFile); addView(volumeLabel); addView(volume)
+            addView(offsetLabel); addView(offset); addView(transposeLabel); addView(transpose)
+            addView(trimStart); addView(trimEnd)
+        }
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(content) }
+        AlertDialog.Builder(this)
+            .setTitle("Vocal track")
+            .setView(scroll)
+            .setNeutralButton("Choose audio") { _, _ -> openVocalPicker() }
+            .setPositiveButton("Apply") { _, _ ->
+                val startMs = trimStart.text.toString().toIntOrNull()?.coerceAtLeast(0) ?: 0
+                val endMs = trimEnd.text.toString().toIntOrNull()?.coerceAtLeast(0) ?: 0
+                prefs.edit().putBoolean("vocal_enabled", enabled.isChecked)
+                    .putInt("vocal_volume", volume.progress)
+                    .putInt("vocal_offset_ms", offset.progress - 1000)
+                    .putInt("vocal_transpose", transpose.progress - 12)
+                    .putInt("vocal_trim_start_ms", startMs)
+                    .putInt("vocal_trim_end_ms", endMs).apply()
+                engine?.let { applySavedVocalSettings(it) }
+                statusView?.text = if (enabled.isChecked && filePath != null) "Vocal track settings applied"
+                    else if (filePath == null) "Choose a vocal audio file to use vocal mixing" else "Vocal mixing disabled"
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun openVocalPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "audio/*"
+        }
+        startActivityForResult(intent, REQUEST_OPEN_VOCAL)
+    }
+
+    private fun importVocalTrack(uri: Uri) {
+        statusView?.text = "Importing vocal audio…"
+        worker.execute {
+            try {
+                var displayName = "Vocal track"
+                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (index >= 0) displayName = cursor.getString(index) ?: displayName
+                    }
+                }
+                val extension = displayName.substringAfterLast('.', "audio").lowercase()
+                    .filter { it.isLetterOrDigit() }.take(8).ifBlank { "audio" }
+                val directory = java.io.File(filesDir, "vocal")
+                if (!directory.exists() && !directory.mkdirs()) throw java.io.IOException("Could not create vocal storage")
+                val temporary = java.io.File(directory, "vocal_track.part")
+                val target = java.io.File(directory, "vocal_track." + extension)
+                var total = 0L
+                contentResolver.openInputStream(uri)?.use { input ->
+                    java.io.FileOutputStream(temporary).use { output ->
+                        val buffer = ByteArray(32768)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 512L * 1024L * 1024L) throw java.io.IOException("Vocal audio file exceeds the 512 MB limit")
+                            output.write(buffer, 0, count)
+                        }
+                        output.fd.sync()
+                    }
+                } ?: throw java.io.IOException("Could not read selected audio")
+                if (total <= 0L) throw java.io.IOException("Selected audio file is empty")
+                if (target.exists() && !target.delete()) throw java.io.IOException("Could not replace previous vocal file")
+                if (!temporary.renameTo(target)) throw java.io.IOException("Could not save vocal audio")
+                getSharedPreferences("midiflux_vocal_settings", MODE_PRIVATE).edit()
+                    .putString("vocal_path", target.absolutePath).putString("vocal_name", displayName).apply()
+                runOnUiThread {
+                    engine?.let { applySavedVocalSettings(it) }
+                    statusView?.text = "Vocal audio imported: " + displayName
+                }
+            } catch (error: Throwable) {
+                runOnUiThread { statusView?.text = "Could not import vocal audio: " + (error.message ?: error.javaClass.simpleName) }
+            }
+        }
     }
 
     private fun restoreEqualizerSettings() {
@@ -500,6 +672,7 @@ class MainActivity : ComponentActivity() {
         val uri = data?.data ?: return
         if (requestCode == REQUEST_OPEN_MIDI) loadMidi(uri)
         if (requestCode == REQUEST_OPEN_ZIP) loadZip(uri)
+        if (requestCode == REQUEST_OPEN_VOCAL) importVocalTrack(uri)
     }
 
     private fun openZipPicker() {
@@ -611,6 +784,7 @@ class MainActivity : ComponentActivity() {
                 val player = engine ?: SynthEngine(applicationContext).also { created ->
                     created.setOnEnded { runOnUiThread { playButton?.text = "Play" } }
                     engine = created
+                    applySavedVocalSettings(created)
                 }
                 player.loadSong(parsed)
                 currentSong = parsed
@@ -646,6 +820,7 @@ class MainActivity : ComponentActivity() {
                         runOnUiThread { playButton?.text = "Play" }
                     }
                     engine = created
+                    applySavedVocalSettings(created)
                 }
                 player.loadSong(parsed)
                 currentSong = parsed
@@ -673,9 +848,13 @@ class MainActivity : ComponentActivity() {
         try {
             if (player.isPlaying()) {
                 player.pause()
+                player.pauseVocalTrack()
                 playButton?.text = "Play"
             } else {
                 player.play()
+                val vocalPrefs = getSharedPreferences("midiflux_vocal_settings", MODE_PRIVATE)
+                if (vocalPrefs.getBoolean("vocal_enabled", false) &&
+                    vocalPrefs.getString("vocal_path", null) != null) player.playVocalTrack()
                 playButton?.text = "Pause"
                 statusView?.text = "Playing"
             }
@@ -770,5 +949,6 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val REQUEST_OPEN_MIDI = 7104
         const val REQUEST_OPEN_ZIP = 7105
+        const val REQUEST_OPEN_VOCAL = 7106
     }
 }
