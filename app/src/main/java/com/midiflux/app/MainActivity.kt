@@ -35,6 +35,7 @@ import com.midioke.app.audio.Reverb
 import com.midioke.app.audio.Clarity
 import com.midioke.app.audio.DynamicsProcessor
 import com.midioke.app.audio.StereoBalance
+import com.midioke.app.audio.Mixer
 import com.midioke.app.midi.MidiParser
 import com.midioke.app.midi.MidiZipLibrary
 import com.midioke.app.midi.ParsedSong
@@ -182,6 +183,11 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { showAudioEffectsSettings() }
         }
         root.addView(effectsButton)
+        val mixerButton = Button(this).apply {
+            text = "MIDI channel mixer"
+            setOnClickListener { showMixerSettings() }
+        }
+        root.addView(mixerButton)
         val vocalButton = Button(this).apply {
             text = "Vocal track settings"
             setOnClickListener { showVocalTrackSettings() }
@@ -192,6 +198,7 @@ class MainActivity : ComponentActivity() {
         root.addView(timeView)
         setContentView(root)
 
+        Mixer.INSTANCE.init(applicationContext)
         restoreEqualizerSettings()
         restoreAudioEffectsSettings()
 
@@ -510,6 +517,116 @@ class MainActivity : ComponentActivity() {
                 }
                 editor.apply()
                 statusView?.text = "Audio effects settings applied"
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showMixerSettings() {
+        val mixer = Mixer.INSTANCE
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(28, 14, 28, 14)
+            setBackgroundColor(Color.rgb(20, 29, 48))
+        }
+        val enhance = CheckBox(this).apply {
+            text = "Automatic instrument balancing"
+            isChecked = mixer.getEnhance()
+            setTextColor(Color.WHITE)
+        }
+        content.addView(enhance)
+
+        fun addLevel(title: String, initial: Float): SeekBar {
+            val label = TextView(this).apply {
+                text = "$title: " + (initial * 100f).toInt() + "%"
+                setTextColor(Color.LTGRAY)
+                textSize = 13f
+                setPadding(0, 10, 0, 0)
+            }
+            val slider = SeekBar(this).apply {
+                max = 150
+                progress = (initial * 100f).toInt().coerceIn(0, 150)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        label.text = "$title: $progress%"
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {}
+                })
+            }
+            content.addView(label)
+            content.addView(slider)
+            return slider
+        }
+
+        val bass = addLevel("Bass", mixer.getBass())
+        val drums = addLevel("Drums", mixer.getDrums())
+        val accompaniment = addLevel("Accompaniment", mixer.getAccompaniment())
+
+        val channelHeader = TextView(this).apply {
+            text = "Individual MIDI channels"
+            textSize = 16f
+            setTextColor(Color.rgb(91, 213, 255))
+            setPadding(0, 20, 0, 6)
+        }
+        val channelNote = TextView(this).apply {
+            text = "Adjust each channel from 0% to 150%. The melody/guide channel is protected from these level changes."
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, 0, 0, 8)
+        }
+        content.addView(channelHeader)
+        content.addView(channelNote)
+        val channelSliders = ArrayList<SeekBar>(Mixer.CHANNELS)
+        for (channel in 0 until Mixer.CHANNELS) {
+            val guide = channel == mixer.getGuideChannel()
+            val label = TextView(this).apply {
+                text = mixer.channelLabel(channel) + if (guide) " · protected" else ""
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                setPadding(0, 8, 0, 0)
+            }
+            val valueLabel = TextView(this).apply {
+                text = (mixer.channel(channel) * 100f).toInt().toString() + "%"
+                textSize = 11f
+                setTextColor(Color.LTGRAY)
+            }
+            val slider = SeekBar(this).apply {
+                max = 150
+                progress = (mixer.channel(channel) * 100f).toInt().coerceIn(0, 150)
+                isEnabled = !guide
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        valueLabel.text = "$progress%"
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {}
+                })
+            }
+            content.addView(label)
+            content.addView(valueLabel)
+            content.addView(slider)
+            channelSliders.add(slider)
+        }
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(content)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("MIDI channel mixer")
+            .setView(scroll)
+            .setPositiveButton("Apply") { _, _ ->
+                mixer.setEnhance(enhance.isChecked)
+                mixer.setBass(bass.progress / 100f)
+                mixer.setDrums(drums.progress / 100f)
+                mixer.setAccompaniment(accompaniment.progress / 100f)
+                for (channel in 0 until Mixer.CHANNELS) {
+                    if (channel != mixer.getGuideChannel()) {
+                        mixer.setChannel(channel, channelSliders[channel].progress / 100f)
+                    }
+                }
+                statusView?.text = "MIDI channel mixer settings applied"
             }
             .setNegativeButton("Cancel", null)
             .show()
