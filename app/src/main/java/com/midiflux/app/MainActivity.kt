@@ -11,6 +11,9 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.ArrayAdapter
+import android.widget.Spinner
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -23,6 +26,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.midiflux.app.MidiLibraryDownloadWorker
 import com.midioke.app.audio.SynthEngine
+import com.midioke.app.audio.Equalizer
 import com.midioke.app.midi.MidiParser
 import com.midioke.app.midi.MidiZipLibrary
 import com.midioke.app.midi.ParsedSong
@@ -159,14 +163,70 @@ class MainActivity : ComponentActivity() {
         root.addView(songView)
         root.addView(openButton)
         root.addView(zipButton)
+        val equalizerButton = Button(this).apply {
+            text = "Equalizer settings"
+            setOnClickListener { showEqualizerSettings() }
+        }
         root.addView(onlineButton)
+        root.addView(equalizerButton)
         root.addView(playButton)
         root.addView(seekBar)
         root.addView(timeView)
         setContentView(root)
 
+        val audioPrefs = getSharedPreferences("midiflux_audio_settings", MODE_PRIVATE)
+        Equalizer.INSTANCE.selectPreset(audioPrefs.getString("eq_preset", Equalizer.DEFAULT_ID) ?: Equalizer.DEFAULT_ID)
+        Equalizer.INSTANCE.setEnabled(audioPrefs.getBoolean("eq_enabled", true))
+
         handler.post(progressUpdater)
         observeOnlineLibraryDownload()
+    }
+
+    private fun showEqualizerSettings() {
+        val prefs = getSharedPreferences("midiflux_audio_settings", MODE_PRIVATE)
+        val enabled = CheckBox(this).apply {
+            text = "Enable 10-band equalizer"
+            isChecked = prefs.getBoolean("eq_enabled", true)
+            setTextColor(Color.WHITE)
+        }
+        val presets = Equalizer.INSTANCE.getPRESETS()
+        val labels = presets.map { it.getLabel() }
+        val spinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, labels)
+            val selectedId = prefs.getString("eq_preset", Equalizer.DEFAULT_ID) ?: Equalizer.DEFAULT_ID
+            setSelection(presets.indexOfFirst { it.getId() == selectedId }.coerceAtLeast(0))
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(28, 16, 28, 8)
+            setBackgroundColor(Color.rgb(20, 29, 48))
+            addView(enabled)
+            val label = TextView(this@MainActivity).apply {
+                text = "Equalizer preset"
+                setTextColor(Color.WHITE)
+                textSize = 14f
+                setPadding(0, 18, 0, 6)
+            }
+            addView(label)
+            addView(spinner)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Audio equalizer")
+            .setView(content)
+            .setPositiveButton("Apply") { _, _ ->
+                val preset = presets[spinner.selectedItemPosition.coerceIn(presets.indices)]
+                Equalizer.INSTANCE.selectPreset(preset.getId())
+                Equalizer.INSTANCE.setEnabled(enabled.isChecked)
+                prefs.edit()
+                    .putBoolean("eq_enabled", enabled.isChecked)
+                    .putString("eq_preset", preset.getId())
+                    .apply()
+                statusView?.text = if (enabled.isChecked) {
+                    "Equalizer enabled: ${preset.getLabel()}"
+                } else "Equalizer disabled"
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun openMidiPicker() {
