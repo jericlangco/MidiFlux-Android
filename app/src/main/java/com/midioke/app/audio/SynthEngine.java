@@ -48,6 +48,7 @@ public final class SynthEngine implements AutoCloseable {
     private ParsedSong currentSong;
     private long durationMs;
     private volatile boolean playing;
+    private volatile boolean trackPrimed;
     private volatile boolean renderThreadStarted;
     private volatile Runnable onEnded;
     private volatile float speed = 1.0f;
@@ -152,6 +153,7 @@ public final class SynthEngine implements AutoCloseable {
                     audioTrack.pause();
                     audioTrack.flush();
                     totalFramesWritten = 0L;
+                    trackPrimed = false;
                     halLearned = false;
                 } catch (IllegalStateException ignored) {
                     // Track will be recreated on the next play request.
@@ -167,8 +169,6 @@ public final class SynthEngine implements AutoCloseable {
             if (playing) return;
             ensureAudioTrack();
             playing = true;
-            audioTrack.play();
-            trackStartNs = System.nanoTime();
             if (!renderThreadStarted) {
                 renderThreadStarted = true;
                 renderThread = new Thread(this::renderLoop, "MidiFlux-Audio");
@@ -203,6 +203,7 @@ public final class SynthEngine implements AutoCloseable {
                     audioTrack.pause();
                     audioTrack.flush();
                     totalFramesWritten = 0L;
+                    trackPrimed = false;
                     halLearned = false;
                 } catch (IllegalStateException ignored) {
                     // The track is recreated by play() if necessary.
@@ -213,8 +214,6 @@ public final class SynthEngine implements AutoCloseable {
             }
             if (resume && audioTrack != null) {
                 playing = true;
-                audioTrack.play();
-                trackStartNs = System.nanoTime();
                 stateLock.notifyAll();
             }
         }
@@ -404,6 +403,7 @@ public final class SynthEngine implements AutoCloseable {
         if (actualRate < 8000 || actualRate > 192000) actualRate = sampleRate;
         trackRate = actualRate;
         totalFramesWritten = 0L;
+        trackPrimed = false;
         // A rebuilt AudioTrack starts a fresh underrun/load measurement window.
         loadWindowBlocks = 0;
         loadWindowNanos = 0L;
@@ -443,13 +443,17 @@ public final class SynthEngine implements AutoCloseable {
             }
             if (released.get()) break;
             try {
+                AudioTrack track = audioTrack;
+                if (track == null || !playing) continue;
+                if (!trackPrimed && !prefillAndStart(track)) {
+                    if (!released.get()) pause();
+                    continue;
+                }
                 long renderStartedNs = System.nanoTime();
                 synchronized (synthLock) {
                     synth.render(pcm, FRAMES_PER_BLOCK);
                 }
                 long renderElapsedNs = Math.max(0L, System.nanoTime() - renderStartedNs);
-                AudioTrack track = audioTrack;
-                if (track == null || !playing) continue;
                 checkRenderLoad(track, renderElapsedNs);
                 if (!writePcmBlock(track, pcm)) {
                     if (!released.get()) pause();
@@ -473,6 +477,30 @@ public final class SynthEngine implements AutoCloseable {
      * fallback. It only lowers native quality when the engine reports that
      * high-quality mode is active; a new song may restore it, up to twice.
      */
+    /**
+     * Match MidiOke's four-block prefill before starting AudioTrack. This
+     * prevents the output track from beginning empty and immediately underrunning.
+     */
+    private boolean prefillAndStart(AudioTrack track) {
+        for (int i = 0; i < 4 && playing && !released.get(); i++) {
+            long startedNs = System.nanoTime();
+            synchronized (synthLock) {
+                synth.render(pcm, FRAMES_PER_BLOCK);
+            }
+            checkRenderLoad(track, Math.max(0L, System.nanoTime() - startedNs));
+            if (!writePcmBlock(track, pcm)) return false;
+        }
+        if (!playing || released.get()) return false;
+        try {
+            track.play();
+            trackStartNs = System.nanoTime();
+            trackPrimed = true;
+            return true;
+        } catch (IllegalStateException error) {
+            return false;
+        }
+    }
+
     private void checkRenderLoad(AudioTrack track, long renderElapsedNs) {
         loadWindowBlocks++;
         loadWindowNanos += renderElapsedNs;
