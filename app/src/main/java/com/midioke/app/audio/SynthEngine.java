@@ -440,7 +440,7 @@ public final class SynthEngine {
         boolean z8;
         SynthEngine synthEngine = this;
         Throwable th = null;
-        f5 = synthEngine.speed;
+        float f5 = synthEngine.speed;
         short[] sArr = new short[1024];
         short[] sArr2 = new short[1024];
         ArrayList arrayList4 = new ArrayList();
@@ -705,7 +705,7 @@ public final class SynthEngine {
                                                     c = 1024;
                                                     i = (1024 - intRef16.element) / 2;
                                                 }
-                                                float f5 = synthEngine.speed;
+                                                f5 = synthEngine.speed;
                                                 NativeSynth.INSTANCE.setSpeed(f5);
                                                 arrayList = arrayList5;
                                                 arrayList.add(new Seg(longRef8.element + ((long) i), synthEngine.anchor.getSongMs(), f5));
