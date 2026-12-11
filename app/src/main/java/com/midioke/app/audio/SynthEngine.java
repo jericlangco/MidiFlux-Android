@@ -317,7 +317,7 @@ public final class SynthEngine implements AutoCloseable {
     }
 
     private void renderLoop() {
-        Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
+        Process.setThreadPriority(-19); // Match MidiOke v3.4.2's urgent audio thread priority.
         while (!released.get()) {
             synchronized (stateLock) {
                 while (!playing && !released.get()) {
