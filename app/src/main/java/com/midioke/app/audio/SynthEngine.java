@@ -404,10 +404,8 @@ public final class SynthEngine implements AutoCloseable {
                 }
                 AudioTrack track = audioTrack;
                 if (track == null || !playing) continue;
-                int written = track.write(pcm, 0, pcm.length, AudioTrack.WRITE_BLOCKING);
-                if (written > 0) totalFramesWritten += written / CHANNEL_COUNT;
-                if (written < 0) {
-                    pause();
+                if (!writePcmBlock(track, pcm)) {
+                    if (!released.get()) pause();
                     continue;
                 }
                 if (durationMs > 0 && positionMs() >= durationMs) {
@@ -421,6 +419,22 @@ public final class SynthEngine implements AutoCloseable {
                 pause();
             }
         }
+    }
+
+    private boolean writePcmBlock(AudioTrack track, short[] samples) {
+        int offset = 0;
+        while (offset < samples.length && playing && !released.get()) {
+            int written = track.write(samples, offset, samples.length - offset,
+                    AudioTrack.WRITE_BLOCKING);
+            if (written < 0) return false;
+            if (written == 0) {
+                Thread.yield();
+                continue;
+            }
+            offset += written;
+            totalFramesWritten += written / CHANNEL_COUNT;
+        }
+        return offset == samples.length;
     }
 
     private void ensureNotReleased() {
