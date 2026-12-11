@@ -47,24 +47,24 @@ public final class Equalizer {
     }
 
     private static final List<Preset> PRESETS = Collections.unmodifiableList(Arrays.asList(
-            new Preset("clear", "Clear (default)", gains(2.5f, 2.0f, 1.0f, -0.5f, -1.0f, 0f, 1f, 2f, 2.5f, 1.5f)),
-            new Preset("flat", "Flat", gains(0f,0f,0f,0f,0f,0f,0f,0f,0f,0f)),
-            new Preset("vocal", "Vocal focus", gains(-1f,-1f,0f,1f,2f,3f,3f,2f,1f,0f)),
-            new Preset("bass", "Bass boost", gains(6f,5f,3.5f,1.5f,0f,0f,0f,0f,0f,0f)),
-            new Preset("warm", "Warm", gains(3f,3f,2f,1f,0f,-1f,-1f,-2f,-2f,-3f)),
-            new Preset("bright", "Bright", gains(-1f,-1f,0f,0f,0f,1f,2f,4f,5f,5f)),
-            new Preset("party", "Party", gains(5f,4f,2f,0f,-1f,0f,1f,3f,4f,3f)),
-            new Preset("treble", "Treble Booster", gains(-2f,-2f,-1f,0f,0f,1f,3f,5f,6f,6f)),
-            new Preset("pop", "Pop", gains(-1f,1f,3f,3.5f,2f,0f,-1f,-1f,1f,2f)),
-            new Preset("hiphop", "Hip-Hop", gains(5f,4.5f,2.5f,1f,-1f,-1f,1f,0f,1.5f,2f)),
-            new Preset("rock", "Rock", gains(4f,3f,2f,-1f,-2f,-1f,2f,3.5f,4f,4f)),
-            new Preset("jazz", "Jazz", gains(3f,2f,1f,2f,-1.5f,-1.5f,0f,1f,2f,3f)),
-            new Preset("electronic", "Electronic", gains(4.5f,4f,1f,0f,-2f,2f,0f,2f,4f,4.5f)),
-            new Preset("dance", "Dance", gains(5.5f,5f,3f,0f,0f,1.5f,3f,3f,1.5f,0.5f)),
-            new Preset("classical", "Classical", gains(0f,0f,0f,0f,0f,0f,-2.5f,-2.5f,-2.5f,-3.5f))
+            new Preset("clear", "Clear (default)", gains(2.5f, 2f, 1f, -0.5f, -1f, 0f, 1f, 2f, 2.5f, 1.5f)),
+            new Preset("flat", "Flat", gains(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)),
+            new Preset("vocal", "Vocal focus", gains(-1f, -1f, 0f, 1f, 2f, 3f, 3f, 2f, 1f, 0f)),
+            new Preset("bass", "Bass boost", gains(6f, 5f, 3.5f, 1.5f, 0f, 0f, 0f, 0f, 0f, 0f)),
+            new Preset("warm", "Warm", gains(3f, 3f, 2f, 1f, 0f, -1f, -1f, -2f, -2f, -3f)),
+            new Preset("bright", "Bright", gains(-1f, -1f, 0f, 0f, 0f, 1f, 2f, 4f, 5f, 5f)),
+            new Preset("party", "Party", gains(5f, 4f, 2f, 0f, -1f, 0f, 1f, 3f, 4f, 3f)),
+            new Preset("treble", "Treble Booster", gains(-2f, -2f, -1f, 0f, 0f, 1f, 3f, 5f, 6f, 6f)),
+            new Preset("pop", "Pop", gains(-1f, 2f, 3f, 3.5f, 0f, 0f, -1f, -1f, 2f, 1f)),
+            new Preset("hiphop", "Hip-Hop", gains(5f, 4.5f, 2.5f, 1f, -1f, -1f, 1f, 0f, 1.5f, 2f)),
+            new Preset("rock", "Rock", gains(4f, 3f, 2f, -1f, -2f, -1f, 2f, 3.5f, 4f, 4f)),
+            new Preset("jazz", "Jazz", gains(3f, 2f, 1f, 2f, -1.5f, -1.5f, 0f, 1f, 2f, 3f)),
+            new Preset("electronic", "Electronic", gains(4.5f, 4f, 1f, 0f, -2f, 2f, 0f, 2f, 4f, 4.5f)),
+            new Preset("dance", "Dance", gains(5.5f, 5f, 3f, 0f, 0f, 1.5f, 3f, 3f, 1.5f, 0.5f)),
+            new Preset("classical", "Classical", gains(0f, 0f, 0f, 0f, 0f, 0f, -2.5f, -2.5f, -2.5f, -3.5f))
     ));
-
-    private static final double[] b0 = new double[10], b1 = new double[10], b2 = new double[10];
+    
+private static final double[] b0 = new double[10], b1 = new double[10], b2 = new double[10];
     private static final double[] a1 = new double[10], a2 = new double[10];
     private static final double[] zl1 = new double[10], zl2 = new double[10];
     private static final double[] zr1 = new double[10], zr2 = new double[10];
