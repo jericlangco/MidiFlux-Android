@@ -11,6 +11,8 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.AdapterView
+import android.widget.ScrollView
 import android.widget.CheckBox
 import android.widget.ArrayAdapter
 import android.widget.Spinner
@@ -174,12 +176,24 @@ class MainActivity : ComponentActivity() {
         root.addView(timeView)
         setContentView(root)
 
-        val audioPrefs = getSharedPreferences("midiflux_audio_settings", MODE_PRIVATE)
-        Equalizer.INSTANCE.selectPreset(audioPrefs.getString("eq_preset", Equalizer.DEFAULT_ID) ?: Equalizer.DEFAULT_ID)
-        Equalizer.INSTANCE.setEnabled(audioPrefs.getBoolean("eq_enabled", true))
+        restoreEqualizerSettings()
 
         handler.post(progressUpdater)
         observeOnlineLibraryDownload()
+    }
+
+    private fun restoreEqualizerSettings() {
+        val prefs = getSharedPreferences("midiflux_audio_settings", MODE_PRIVATE)
+        val presetId = prefs.getString("eq_preset", Equalizer.DEFAULT_ID) ?: Equalizer.DEFAULT_ID
+        if (presetId == Equalizer.CUSTOM) {
+            for (i in 0 until Equalizer.BANDS) {
+                val fallback = Equalizer.INSTANCE.getGains()[i]
+                Equalizer.INSTANCE.setBand(i, prefs.getFloat("eq_band_$i", fallback))
+            }
+        } else {
+            Equalizer.INSTANCE.selectPreset(presetId)
+        }
+        Equalizer.INSTANCE.setEnabled(prefs.getBoolean("eq_enabled", true))
     }
 
     private fun showEqualizerSettings() {
@@ -190,39 +204,130 @@ class MainActivity : ComponentActivity() {
             setTextColor(Color.WHITE)
         }
         val presets = Equalizer.INSTANCE.getPRESETS()
-        val labels = presets.map { it.getLabel() }
+        val labels = presets.map { it.getLabel() } + "Custom"
+        val presetIds = presets.map { it.getId() }
+        val savedId = prefs.getString("eq_preset", Equalizer.DEFAULT_ID) ?: Equalizer.DEFAULT_ID
+        val initialPosition = if (savedId == Equalizer.CUSTOM) presets.size
+            else presetIds.indexOf(savedId).coerceAtLeast(0)
+        val workingGains = FloatArray(Equalizer.BANDS) { i ->
+            if (savedId == Equalizer.CUSTOM) {
+                prefs.getFloat("eq_band_$i", Equalizer.INSTANCE.getGains()[i])
+            } else {
+                presets[initialPosition].getGains()[i]
+            }
+        }
+        val valueLabels = ArrayList<TextView>()
+        val bandSliders = ArrayList<SeekBar>()
+        var updatingSliders = false
+
         val spinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, labels)
-            val selectedId = prefs.getString("eq_preset", Equalizer.DEFAULT_ID) ?: Equalizer.DEFAULT_ID
-            setSelection(presets.indexOfFirst { it.getId() == selectedId }.coerceAtLeast(0))
+            setSelection(initialPosition)
         }
+
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(28, 16, 28, 8)
             setBackgroundColor(Color.rgb(20, 29, 48))
             addView(enabled)
-            val label = TextView(this@MainActivity).apply {
+            val presetLabel = TextView(this@MainActivity).apply {
                 text = "Equalizer preset"
                 setTextColor(Color.WHITE)
                 textSize = 14f
                 setPadding(0, 18, 0, 6)
             }
-            addView(label)
+            addView(presetLabel)
             addView(spinner)
+            val rangeLabel = TextView(this@MainActivity).apply {
+                text = "Frequency bands  •  −12 dB to +12 dB"
+                setTextColor(Color.LTGRAY)
+                textSize = 12f
+                setPadding(0, 18, 0, 8)
+            }
+            addView(rangeLabel)
+
+            val frequencies = Equalizer.INSTANCE.getLABELS()
+            for (i in 0 until Equalizer.BANDS) {
+                val row = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(0, 4, 0, 5)
+                }
+                val header = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val name = TextView(this@MainActivity).apply {
+                    text = "\${frequencies[i]} Hz"
+                    setTextColor(Color.WHITE)
+                    textSize = 13f
+                }
+                val value = TextView(this@MainActivity).apply {
+                    text = String.format("%+.1f dB", workingGains[i])
+                    setTextColor(Color.rgb(91, 213, 255))
+                    textSize = 12f
+                    gravity = Gravity.END
+                }
+                header.addView(name, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                header.addView(value)
+                val slider = SeekBar(this@MainActivity).apply {
+                    max = 240
+                    progress = ((workingGains[i] + 12f) * 10f).toInt().coerceIn(0, 240)
+                    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                            workingGains[i] = progress / 10f - 12f
+                            value.text = String.format("%+.1f dB", workingGains[i])
+                            if (fromUser && !updatingSliders) spinner.setSelection(presets.size)
+                        }
+                        override fun onStartTrackingTouch(bar: SeekBar?) {}
+                        override fun onStopTrackingTouch(bar: SeekBar?) {}
+                    })
+                }
+                valueLabels.add(value)
+                bandSliders.add(slider)
+                row.addView(header)
+                row.addView(slider)
+                addView(row)
+            }
+        }
+
+        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (position >= presets.size) return
+                updatingSliders = true
+                val selected = presets[position].getGains()
+                for (i in 0 until Equalizer.BANDS) {
+                    workingGains[i] = selected[i]
+                    bandSliders[i].progress = ((workingGains[i] + 12f) * 10f).toInt().coerceIn(0, 240)
+                    valueLabels[i].text = String.format("%+.1f dB", workingGains[i])
+                }
+                updatingSliders = false
+            }
+        }
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(content)
         }
         AlertDialog.Builder(this)
             .setTitle("Audio equalizer")
-            .setView(content)
+            .setView(scroll)
             .setPositiveButton("Apply") { _, _ ->
-                val preset = presets[spinner.selectedItemPosition.coerceIn(presets.indices)]
-                Equalizer.INSTANCE.selectPreset(preset.getId())
+                val selectedPosition = spinner.selectedItemPosition.coerceIn(0, presets.size)
+                val selectedId = if (selectedPosition == presets.size) Equalizer.CUSTOM else presets[selectedPosition].getId()
+                if (selectedId == Equalizer.CUSTOM) {
+                    for (i in 0 until Equalizer.BANDS) Equalizer.INSTANCE.setBand(i, workingGains[i])
+                } else {
+                    Equalizer.INSTANCE.selectPreset(selectedId)
+                }
                 Equalizer.INSTANCE.setEnabled(enabled.isChecked)
-                prefs.edit()
+                val editor = prefs.edit()
                     .putBoolean("eq_enabled", enabled.isChecked)
-                    .putString("eq_preset", preset.getId())
-                    .apply()
+                    .putString("eq_preset", selectedId)
+                for (i in 0 until Equalizer.BANDS) editor.putFloat("eq_band_$i", workingGains[i])
+                editor.apply()
                 statusView?.text = if (enabled.isChecked) {
-                    "Equalizer enabled: ${preset.getLabel()}"
+                    "Equalizer enabled: \${if (selectedId == Equalizer.CUSTOM) "Custom" else presets[selectedPosition].getLabel()}"
                 } else "Equalizer disabled"
             }
             .setNegativeButton("Cancel", null)
