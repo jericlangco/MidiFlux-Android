@@ -5,6 +5,7 @@ import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
+import android.media.AudioTimestamp;
 import android.os.Process;
 
 import com.midioke.app.midi.ParsedSong;
@@ -37,6 +38,12 @@ public final class SynthEngine implements AutoCloseable {
     private final short[] pcm = new short[FRAMES_PER_BLOCK * CHANNEL_COUNT];
 
     private AudioTrack audioTrack;
+    private final AudioTimestamp audioTimestamp = new AudioTimestamp();
+    private volatile int trackRate;
+    private volatile long totalFramesWritten;
+    private volatile long trackStartNs;
+    private volatile long halOffsetFrames;
+    private volatile boolean halLearned;
     private Thread renderThread;
     private ParsedSong currentSong;
     private long durationMs;
@@ -62,6 +69,8 @@ public final class SynthEngine implements AutoCloseable {
             }
         }
         sampleRate = detectedRate;
+        trackRate = detectedRate;
+        halOffsetFrames = ((long) detectedRate * 100L) / 1000L;
         Mixer.INSTANCE.init(app);
         File soundFont = installSoundFont(app);
         synchronized (synthLock) {
@@ -117,6 +126,8 @@ public final class SynthEngine implements AutoCloseable {
                 try {
                     audioTrack.pause();
                     audioTrack.flush();
+                    totalFramesWritten = 0L;
+                    halLearned = false;
                 } catch (IllegalStateException ignored) {
                     // Track will be recreated on the next play request.
                 }
@@ -132,6 +143,7 @@ public final class SynthEngine implements AutoCloseable {
             ensureAudioTrack();
             playing = true;
             audioTrack.play();
+            trackStartNs = System.nanoTime();
             if (!renderThreadStarted) {
                 renderThreadStarted = true;
                 renderThread = new Thread(this::renderLoop, "MidiFlux-Audio");
@@ -165,6 +177,8 @@ public final class SynthEngine implements AutoCloseable {
                 try {
                     audioTrack.pause();
                     audioTrack.flush();
+                    totalFramesWritten = 0L;
+                    halLearned = false;
                 } catch (IllegalStateException ignored) {
                     // The track is recreated by play() if necessary.
                 }
@@ -175,6 +189,7 @@ public final class SynthEngine implements AutoCloseable {
             if (resume && audioTrack != null) {
                 playing = true;
                 audioTrack.play();
+                trackStartNs = System.nanoTime();
                 stateLock.notifyAll();
             }
         }
@@ -275,9 +290,52 @@ public final class SynthEngine implements AutoCloseable {
 
     public long positionMs() {
         if (released.get()) return 0L;
+        double generatedMs;
         synchronized (synthLock) {
-            return Math.max(0L, Math.min(durationMs, Math.round(synth.positionMs())));
+            generatedMs = synth.positionMs();
         }
+        AudioTrack track = audioTrack;
+        if (track == null || track.getState() != AudioTrack.STATE_INITIALIZED) {
+            return Math.max(0L, Math.min(durationMs, Math.round(generatedMs)));
+        }
+        long presented = presentedFrames(track, trackStartNs);
+        long queued = Math.max(0L, totalFramesWritten - presented);
+        double outputLagMs = (queued * 1000.0d) / Math.max(1, trackRate);
+        double audibleMs = generatedMs - (outputLagMs * speed);
+        return Math.max(0L, Math.min(durationMs, Math.round(audibleMs)));
+    }
+
+    // Use AudioTimestamp when available and learn the device's HAL/output offset,
+    // following MidiOke v3.4.2. Fall back to the playback head when unavailable.
+    private long presentedFrames(AudioTrack track, long notBeforeNs) {
+        long rate = Math.max(1, trackRate);
+        long playbackHead = ((long) track.getPlaybackHeadPosition()) & 0xffffffffL;
+        try {
+            if (track.getTimestamp(audioTimestamp)
+                    && audioTimestamp.framePosition > 0
+                    && audioTimestamp.nanoTime >= notBeforeNs) {
+                long elapsedNs = System.nanoTime() - audioTimestamp.nanoTime;
+                if (elapsedNs >= 0L && elapsedNs < 500000001L) {
+                    long timestampFrames = audioTimestamp.framePosition
+                            + ((elapsedNs * rate) / 1000000000L);
+                    long difference = playbackHead - timestampFrames;
+                    long lowerBound = -(rate / 25L);
+                    long upperBound = (rate * 8L) / 10L;
+                    if (difference <= upperBound && difference >= lowerBound) {
+                        long measuredOffset = Math.max(0L, difference);
+                        if (halLearned) {
+                            measuredOffset = ((halOffsetFrames * 3L) + measuredOffset) / 4L;
+                        }
+                        halOffsetFrames = measuredOffset;
+                        halLearned = true;
+                        return Math.max(0L, timestampFrames);
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Use playback-head fallback on devices without timestamp support.
+        }
+        return Math.max(0L, playbackHead - halOffsetFrames);
     }
 
     private void ensureAudioTrack() {
@@ -307,9 +365,15 @@ public final class SynthEngine implements AutoCloseable {
             throw new IllegalStateException("Android could not initialize the audio output");
         }
         int actualRate = audioTrack.getSampleRate();
-        if (actualRate >= 8000 && actualRate <= 192000 && actualRate != sampleRate) {
-            synchronized (synthLock) {
-                synth.setup(actualRate);
+        if (actualRate >= 8000 && actualRate <= 192000) {
+            trackRate = actualRate;
+            totalFramesWritten = 0L;
+            halOffsetFrames = ((long) actualRate * 100L) / 1000L;
+            halLearned = false;
+            if (actualRate != sampleRate) {
+                synchronized (synthLock) {
+                    synth.setup(actualRate);
+                }
             }
         }
     }
@@ -339,6 +403,7 @@ public final class SynthEngine implements AutoCloseable {
                 AudioTrack track = audioTrack;
                 if (track == null || !playing) continue;
                 int written = track.write(pcm, 0, pcm.length, AudioTrack.WRITE_BLOCKING);
+                if (written > 0) totalFramesWritten += written / CHANNEL_COUNT;
                 if (written < 0) {
                     pause();
                     continue;
