@@ -72,8 +72,10 @@ public final class MidiParser {
         }
         int fpsCode = (byte) ((division >>> 8) & 0xff);
         int ticksPerFrame = division & 0xff;
+        boolean validSmpteRate = fpsCode == -24 || fpsCode == -25
+                || fpsCode == -29 || fpsCode == -30;
         double smpteFps = fpsCode == -29 ? 29.97d : Math.abs((double) fpsCode);
-        if (smpte && (smpteFps <= 0 || ticksPerFrame <= 0)) {
+        if (smpte && (!validSmpteRate || ticksPerFrame <= 0)) {
             throw new IllegalArgumentException("Invalid SMPTE time division");
         }
 
