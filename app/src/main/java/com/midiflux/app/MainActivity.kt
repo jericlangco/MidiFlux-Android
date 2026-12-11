@@ -839,7 +839,7 @@ class MainActivity : ComponentActivity() {
         statusView?.text = "Opening saved library…"
         worker.execute {
             try {
-                val opened = MidiZipLibrary.openStored(archive)
+                val opened = MidiZipLibrary.openStored(applicationContext, archive)
                 runOnUiThread {
                     zipLibrary?.close()
                     zipLibrary = opened
