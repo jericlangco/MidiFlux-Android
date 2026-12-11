@@ -1,0 +1,153 @@
+name: Inspect MidiFlux MIDI ZIP
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/inspect-midi-zip.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Download public MIDI archive
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --retry-delay 2 \
+            --connect-timeout 30 --max-time 2400 \
+            "https://71svolctb0k2nwdn.public.blob.vercel-storage.com/midifiles.zip" \
+            --output midifiles.zip
+          echo "Downloaded bytes: $(stat -c%s midifiles.zip)"
+          sha256sum midifiles.zip
+
+      - name: Inspect ZIP and MIDI entries
+        run: |
+          python3 - <<'PY'
+          import zipfile, hashlib, json, os, struct, collections, pathlib, sys
+
+          archive = "midifiles.zip"
+          report = {
+              "archive": archive,
+              "sizeBytes": os.path.getsize(archive),
+              "sha256": hashlib.sha256(open(archive, "rb").read()).hexdigest(),
+          }
+
+          ext_counts = collections.Counter()
+          zero_length = []
+          bad_midi = []
+          duplicate_content = collections.defaultdict(list)
+          midi_records = []
+          zip_errors = []
+          total_uncompressed = 0
+          total_entries = 0
+
+          try:
+              zf = zipfile.ZipFile(archive, "r")
+              infos = zf.infolist()
+              total_entries = len(infos)
+              for info in infos:
+                  if info.is_dir():
+                      continue
+                  total_uncompressed += info.file_size
+                  ext = pathlib.PurePosixPath(info.filename).suffix.lower()
+                  ext_counts[ext or "[no extension]"] += 1
+                  if info.file_size == 0:
+                      zero_length.append(info.filename)
+                  if ext not in (".mid", ".midi", ".kar"):
+                      continue
+                  midi_records.append(info.filename)
+                  try:
+                      digest = hashlib.sha256()
+                      header = b""
+                      read_size = 0
+                      with zf.open(info, "r") as stream:
+                          while True:
+                              chunk = stream.read(1024 * 1024)
+                              if not chunk:
+                                  break
+                              if len(header) < 14:
+                                  header += chunk[:14-len(header)]
+                              digest.update(chunk)
+                              read_size += len(chunk)
+                      duplicate_content[digest.hexdigest()].append(info.filename)
+                      reason = None
+                      if read_size < 14:
+                          reason = "shorter than MIDI header"
+                      elif header[:4] != b"MThd":
+                          reason = "missing MThd header"
+                      else:
+                          header_len = struct.unpack(">I", header[4:8])[0]
+                          fmt, tracks, division = struct.unpack(">HHH", header[8:14])
+                          if header_len < 6:
+                              reason = "invalid MIDI header length"
+                          elif fmt not in (0, 1, 2):
+                              reason = "unsupported MIDI format value"
+                          elif tracks == 0:
+                              reason = "zero MIDI tracks"
+                          elif division == 0:
+                              reason = "zero MIDI time division"
+                      if reason:
+                          bad_midi.append({"file": info.filename, "reason": reason})
+                  except Exception as e:
+                      bad_midi.append({"file": info.filename, "reason": "read/CRC error: " + str(e)[:240]})
+
+              corrupt_member = zf.testzip()
+              report.update({
+                  "zipOpens": True,
+                  "zipEntryCountIncludingDirectories": total_entries,
+                  "totalUncompressedBytes": total_uncompressed,
+                  "fileExtensionCounts": dict(sorted(ext_counts.items())),
+                  "midiFileCount": len(midi_records),
+                  "midiExtensions": {e: ext_counts[e] for e in (".mid", ".midi", ".kar")},
+                  "emptyFiles": len(zero_length),
+                  "emptyFileExamples": zero_length[:30],
+                  "midiHeaderProblems": len(bad_midi),
+                  "midiProblemExamples": bad_midi[:100],
+                  "duplicateMidiContentGroups": sum(1 for v in duplicate_content.values() if len(v) > 1),
+                  "duplicateMidiFilesBeyondFirst": sum(len(v)-1 for v in duplicate_content.values() if len(v) > 1),
+                  "duplicateExamples": [v for v in duplicate_content.values() if len(v) > 1][:30],
+                  "zipCrcTest": "FAILED: " + corrupt_member if corrupt_member else "PASSED",
+              })
+              zf.close()
+          except Exception as e:
+              report.update({"zipOpens": False, "zipError": str(e)[:1000]})
+
+          with open("midi-archive-report.json", "w", encoding="utf-8") as f:
+              json.dump(report, f, indent=2, ensure_ascii=False)
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("# MidiFlux MIDI archive inspection\n\n")
+              f.write(f"- ZIP size: {report['sizeBytes']:,} bytes\n")
+              f.write(f"- SHA-256: `{report['sha256']}`\n")
+              f.write(f"- ZIP opens: {report.get('zipOpens')}\n")
+              if report.get("zipOpens"):
+                  f.write(f"- ZIP entries (including directories): {report['zipEntryCountIncludingDirectories']:,}\n")
+                  f.write(f"- MIDI files: {report['midiFileCount']:,}\n")
+                  f.write(f"- Uncompressed content: {report['totalUncompressedBytes']:,} bytes\n")
+                  f.write(f"- CRC test: {report['zipCrcTest']}\n")
+                  f.write(f"- MIDI header/read problems: {report['midiHeaderProblems']:,}\n")
+                  f.write(f"- Duplicate-content groups: {report['duplicateMidiContentGroups']:,}\n")
+                  f.write(f"- Empty files: {report['emptyFiles']:,}\n")
+                  f.write("\n## File extensions\n\n")
+                  for ext, count in report["fileExtensionCounts"].items():
+                      f.write(f"- {ext}: {count:,}\n")
+              else:
+                  f.write(f"\nZIP inspection failed: {report.get('zipError')}\n")
+
+          print(json.dumps(report, indent=2, ensure_ascii=False))
+          if not report.get("zipOpens") or report.get("zipCrcTest") != "PASSED":
+              sys.exit(1)
+          PY
+
+      - name: Upload inspection report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MidiFlux-MIDI-Archive-Inspection
+          path: midi-archive-report.json
+          if-no-files-found: warn
