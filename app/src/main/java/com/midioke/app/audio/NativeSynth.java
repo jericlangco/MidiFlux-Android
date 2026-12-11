@@ -38,6 +38,8 @@ public final class NativeSynth {
     public native void setTranspose(int semitones);
 
     public void setup(int sampleRate) {
+        Chorus.INSTANCE.setSampleRate(sampleRate);
+        Reverb.INSTANCE.setSampleRate(sampleRate);
         setupNative(sampleRate);
     }
 
@@ -45,6 +47,8 @@ public final class NativeSynth {
         if (times == null || data == null) {
             throw new IllegalArgumentException("MIDI event arrays must not be null");
         }
+        Chorus.INSTANCE.clearTail();
+        Reverb.INSTANCE.clearTail();
         return loadEventsNative(times, data, durationMs);
     }
 
@@ -66,6 +70,8 @@ public final class NativeSynth {
     }
 
     public void seek(long milliseconds) {
+        Chorus.INSTANCE.clearTail();
+        Reverb.INSTANCE.clearTail();
         seekNative(milliseconds);
     }
 
