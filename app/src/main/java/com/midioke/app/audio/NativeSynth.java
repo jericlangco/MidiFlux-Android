@@ -41,6 +41,7 @@ public final class NativeSynth {
         Chorus.INSTANCE.setSampleRate(sampleRate);
         Reverb.INSTANCE.setSampleRate(sampleRate);
         Clarity.INSTANCE.setSampleRate(sampleRate);
+        Equalizer.INSTANCE.setSampleRate(sampleRate);
         setupNative(sampleRate);
     }
 
@@ -68,6 +69,7 @@ public final class NativeSynth {
         Chorus.INSTANCE.process(output, frames);
         Reverb.INSTANCE.process(output, frames);
         Clarity.INSTANCE.process(output, frames);
+        Equalizer.INSTANCE.process(output, frames);
         StereoBalance.INSTANCE.process(output, frames);
     }
 
