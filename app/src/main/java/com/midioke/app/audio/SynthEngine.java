@@ -404,6 +404,12 @@ public final class SynthEngine implements AutoCloseable {
         if (actualRate < 8000 || actualRate > 192000) actualRate = sampleRate;
         trackRate = actualRate;
         totalFramesWritten = 0L;
+        // A rebuilt AudioTrack starts a fresh underrun/load measurement window.
+        loadWindowBlocks = 0;
+        loadWindowNanos = 0L;
+        slowLoadWindows = 0;
+        try { lastUnderrunCount = audioTrack.getUnderrunCount(); }
+        catch (RuntimeException ignored) { lastUnderrunCount = 0; }
         if (!halLearned) {
             int latencyMs = mixerLatencyMs(audioTrack);
             halOffsetFrames = ((long) Math.max(latencyMs, 100) * actualRate) / 1000L;
