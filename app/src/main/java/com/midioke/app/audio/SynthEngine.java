@@ -168,6 +168,10 @@ public final class SynthEngine implements AutoCloseable {
             if (currentSong == null) throw new IllegalStateException("Load a MIDI song before playback");
             if (playing) return;
             ensureAudioTrack();
+            if (trackPrimed) {
+                audioTrack.play();
+                trackStartNs = System.nanoTime();
+            }
             playing = true;
             if (!renderThreadStarted) {
                 renderThreadStarted = true;
