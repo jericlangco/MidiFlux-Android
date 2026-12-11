@@ -48,6 +48,7 @@ public final class NativeSynth {
         Clarity.INSTANCE.setSampleRate(sampleRate);
         Equalizer.INSTANCE.setSampleRate(sampleRate);
         DynamicsProcessor.INSTANCE.setSampleRate(sampleRate);
+        VocalPcmMixer.INSTANCE.setSampleRate(sampleRate);
         setupNative(sampleRate);
     }
 
@@ -60,6 +61,7 @@ public final class NativeSynth {
         DynamicsProcessor.INSTANCE.newSong();
         Mixer.INSTANCE.analyze(data);
         applyMixer();
+        VocalPcmMixer.INSTANCE.awaitReady(25000L);
         return loadEventsNative(times, data, durationMs);
     }
 
@@ -74,12 +76,15 @@ public final class NativeSynth {
         if (output == null || frames < 0 || output.length < frames * 2) {
             throw new IllegalArgumentException("Output must hold stereo PCM for the requested frames");
         }
+        boolean vocalActive = VocalPcmMixer.INSTANCE.isActive();
+        double vocalStartMs = vocalActive ? positionMs() : 0.0d;
         renderRaw(output, frames);
         Chorus.INSTANCE.process(output, frames);
         Reverb.INSTANCE.process(output, frames);
         Clarity.INSTANCE.process(output, frames);
         Equalizer.INSTANCE.process(output, frames);
         DynamicsProcessor.INSTANCE.process(output, frames);
+        if (vocalActive) VocalPcmMixer.INSTANCE.mix(output, frames, vocalStartMs, positionMs());
         StereoBalance.INSTANCE.process(output, frames);
     }
 
@@ -89,6 +94,15 @@ public final class NativeSynth {
         DynamicsProcessor.INSTANCE.clearTail();
         seekNative(milliseconds);
     }
+
+    public void loadVocalTrack(String path) { VocalPcmMixer.INSTANCE.load(path); }
+    public void playVocalTrack() { VocalPcmMixer.INSTANCE.play(); }
+    public void pauseVocalTrack() { VocalPcmMixer.INSTANCE.pause(); }
+    public void clearVocalTrack() { VocalPcmMixer.INSTANCE.clear(); }
+    public void setVocalVolume(float value) { VocalPcmMixer.INSTANCE.setVolume(value); }
+    public void setVocalOffsetMs(int value) { VocalPcmMixer.INSTANCE.setOffsetMs(value); }
+    public void setVocalTrim(int startMs, int endMs) { VocalPcmMixer.INSTANCE.setTrim(startMs, endMs); }
+    public void setVocalTranspose(int semitones) { VocalPcmMixer.INSTANCE.setTranspose(semitones); }
 
     public void setGuideChannel(int channel) {
         Mixer.INSTANCE.setGuide(channel);
