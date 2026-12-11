@@ -140,14 +140,35 @@ public final class MidiLibraryDownloadWorker extends Worker {
     }
 
     private HttpURLConnection openHttps(String address) throws Exception {
-        URL url = new URL(address);
-        if (!"https".equalsIgnoreCase(url.getProtocol())) throw new IllegalArgumentException("Only HTTPS connections are allowed.");
-        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-        connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
-        connection.setReadTimeout(READ_TIMEOUT_MS);
-        connection.setInstanceFollowRedirects(true);
-        connection.setRequestProperty("User-Agent", "MidiFlux-Android");
-        return connection;
+        URL current = new URL(address);
+        for (int redirects = 0; redirects <= 5; redirects++) {
+            if (!"https".equalsIgnoreCase(current.getProtocol())) {
+                throw new IllegalArgumentException("Only HTTPS connections and HTTPS redirects are allowed.");
+            }
+            HttpURLConnection connection = (HttpURLConnection) current.openConnection();
+            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            connection.setReadTimeout(READ_TIMEOUT_MS);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestProperty("User-Agent", "MidiFlux-Android");
+
+            int status = connection.getResponseCode();
+            boolean redirect = status == HttpURLConnection.HTTP_MOVED_PERM
+                    || status == HttpURLConnection.HTTP_MOVED_TEMP
+                    || status == HttpURLConnection.HTTP_SEE_OTHER
+                    || status == 307 || status == 308;
+            if (!redirect) return connection;
+
+            String location = connection.getHeaderField("Location");
+            connection.disconnect();
+            if (location == null || location.trim().isEmpty()) {
+                throw new IllegalStateException("HTTPS redirect did not include a destination.");
+            }
+            current = new URL(current, location);
+            if (!"https".equalsIgnoreCase(current.getProtocol())) {
+                throw new IllegalStateException("Redirects to non-HTTPS destinations are blocked.");
+            }
+        }
+        throw new IllegalStateException("Too many HTTPS redirects.");
     }
 
     private String sha256(File file) throws Exception {
