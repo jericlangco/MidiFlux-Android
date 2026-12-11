@@ -374,7 +374,7 @@ class MainActivity : ComponentActivity() {
 
     private fun showOnlineLibraryDialog() {
         val savedUrl = getSharedPreferences("midiflux_settings", MODE_PRIVATE)
-            .getString("library_manifest_url", "") ?: ""
+            .getString("library_manifest_url", "https://71svolctb0k2nwdn.public.blob.vercel-storage.com/manifest.json") ?: "https://71svolctb0k2nwdn.public.blob.vercel-storage.com/manifest.json"
         val field = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             hint = "https://…/manifest.json"
