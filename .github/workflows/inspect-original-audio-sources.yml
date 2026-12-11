@@ -1,6 +1,10 @@
 name: Inspect Original MidiOke Audio Sources
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/inspect-original-audio-sources.yml"
   workflow_dispatch:
 
 permissions:
