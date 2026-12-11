@@ -195,7 +195,6 @@ public final class VocalPcmMixer {
 
     public void setTranspose(int value) {
         semitones = Math.max(-12, Math.min(12, value));
-        resync = true;
     }
 
     public boolean isActive() { return active && pcm != null; }
