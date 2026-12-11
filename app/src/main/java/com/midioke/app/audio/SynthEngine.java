@@ -197,6 +197,44 @@ public final class SynthEngine implements AutoCloseable {
         }
     }
 
+    public void loadVocalTrack(String path) {
+        ensureNotReleased();
+        synchronized (synthLock) { synth.loadVocalTrack(path); }
+    }
+
+    public void playVocalTrack() {
+        ensureNotReleased();
+        synchronized (synthLock) { synth.playVocalTrack(); }
+    }
+
+    public void pauseVocalTrack() {
+        synchronized (synthLock) { synth.pauseVocalTrack(); }
+    }
+
+    public void clearVocalTrack() {
+        synchronized (synthLock) { synth.clearVocalTrack(); }
+    }
+
+    public void setVocalVolume(float value) {
+        ensureNotReleased();
+        synchronized (synthLock) { synth.setVocalVolume(value); }
+    }
+
+    public void setVocalOffsetMs(int value) {
+        ensureNotReleased();
+        synchronized (synthLock) { synth.setVocalOffsetMs(value); }
+    }
+
+    public void setVocalTrim(int startMs, int endMs) {
+        ensureNotReleased();
+        synchronized (synthLock) { synth.setVocalTrim(startMs, endMs); }
+    }
+
+    public void setVocalTranspose(int semitones) {
+        ensureNotReleased();
+        synchronized (synthLock) { synth.setVocalTranspose(semitones); }
+    }
+
     public void setStereoBalance(boolean enabled, float balance) {
         ensureNotReleased();
         StereoBalance.INSTANCE.configure(enabled, balance);
