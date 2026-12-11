@@ -201,7 +201,7 @@ public final class DynamicsProcessor {
             agcCount = count;
             if (count >= AGC_BLOCK) {
                 agcCount = 0;
-                float measuredDb = (float) Math.log10(smoothedPower + 1.0E-12f) * 20.0f;
+                float measuredDb = (float) Math.log10(smoothedPower + 1.0E-12f) * COMP_ATTACK_MS;
                 if (measuredDb > GATE_DB) {
                     float desiredAgcDb = clamp(TARGET_DB - measuredDb,
                             -maxAgcDb, maxAgcDb);
