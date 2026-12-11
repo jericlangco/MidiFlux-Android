@@ -33,6 +33,7 @@ import com.midioke.app.audio.Chorus
 import com.midioke.app.audio.Reverb
 import com.midioke.app.audio.Clarity
 import com.midioke.app.audio.DynamicsProcessor
+import com.midioke.app.audio.StereoBalance
 import com.midioke.app.midi.MidiParser
 import com.midioke.app.midi.MidiZipLibrary
 import com.midioke.app.midi.ParsedSong
@@ -224,6 +225,10 @@ class MainActivity : ComponentActivity() {
         DynamicsProcessor.INSTANCE.setLevel(
             prefs.getInt("dynamics_level_percent", (DynamicsProcessor.DEFAULT_LEVEL * 100f).toInt()) / 100f
         )
+        StereoBalance.INSTANCE.configure(
+            prefs.getBoolean("stereo_balance_enabled", false),
+            prefs.getInt("stereo_balance_value", 0).coerceIn(-100, 100) / 100f
+        )
     }
 
     private fun showAudioEffectsSettings() {
@@ -277,6 +282,34 @@ class MainActivity : ComponentActivity() {
         addEffect("clarity", "Clarity", Clarity.DEFAULT_LEVEL)
         addEffect("dynamics", "Dynamics processor", DynamicsProcessor.DEFAULT_LEVEL)
 
+        val stereoEnabled = CheckBox(this).apply {
+            text = "Enable stereo balance"
+            isChecked = prefs.getBoolean("stereo_balance_enabled", false)
+            setTextColor(Color.WHITE)
+            textSize = 15f
+        }
+        val savedBalance = prefs.getInt("stereo_balance_value", 0).coerceIn(-100, 100)
+        val balanceLabel = TextView(this).apply {
+            text = "Balance: " + if (savedBalance < 0) "Left " + (-savedBalance) + "%" else if (savedBalance > 0) "Right " + savedBalance + "%" else "Center"
+            setTextColor(Color.LTGRAY)
+            textSize = 12f
+        }
+        val balanceSlider = SeekBar(this).apply {
+            max = 200
+            progress = savedBalance + 100
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val value = progress - 100
+                    balanceLabel.text = "Balance: " + if (value < 0) "Left " + (-value) + "%" else if (value > 0) "Right " + value + "%" else "Center"
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }
+        content.addView(stereoEnabled)
+        content.addView(balanceLabel)
+        content.addView(balanceSlider)
+
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             addView(content)
@@ -293,8 +326,12 @@ class MainActivity : ComponentActivity() {
                 Clarity.INSTANCE.configure(isEffectEnabled("clarity"), effectLevel("clarity"))
                 DynamicsProcessor.INSTANCE.setEnabled(isEffectEnabled("dynamics"))
                 DynamicsProcessor.INSTANCE.setLevel(effectLevel("dynamics"))
+                val balanceValue = balanceSlider.progress - 100
+                StereoBalance.INSTANCE.configure(stereoEnabled.isChecked, balanceValue / 100f)
 
                 val editor = prefs.edit()
+                    .putBoolean("stereo_balance_enabled", stereoEnabled.isChecked)
+                    .putInt("stereo_balance_value", balanceValue)
                 for ((key, pair) in controls) {
                     editor.putBoolean("${key}_enabled", pair.first.isChecked)
                     editor.putInt("${key}_level_percent", pair.second.progress)
