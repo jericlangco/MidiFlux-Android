@@ -67,6 +67,24 @@ public class MidiParserTest {
     }
 
     @Test
+    public void rejectsInvalidSmpteFrameRateCode() throws Exception {
+        byte[] midi = sampleMidi();
+        midi[12] = (byte) 0xE4; // -28 fps is not a valid SMF SMPTE rate.
+        midi[13] = 40;
+        assertThrows(IllegalArgumentException.class,
+                () -> MidiParser.INSTANCE.parse(midi, true));
+    }
+
+    @Test
+    public void acceptsValidSmpteTimeDivision() throws Exception {
+        byte[] midi = sampleMidi();
+        midi[12] = (byte) 0xE7; // -25 fps.
+        midi[13] = 40;
+        ParsedSong song = MidiParser.INSTANCE.parse(midi, true);
+        assertTrue(song.getDurationMs() > 0L);
+    }
+
+    @Test
     public void rejectsVariableLengthQuantitiesLongerThanFourBytes() throws Exception {
         byte[] original = sampleMidi();
         byte[] malformed = new byte[original.length + 3];
