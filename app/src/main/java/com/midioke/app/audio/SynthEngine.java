@@ -51,6 +51,15 @@ public final class SynthEngine implements AutoCloseable {
     private volatile boolean renderThreadStarted;
     private volatile Runnable onEnded;
     private volatile float speed = 1.0f;
+    // Match MidiOke v3.4.2's adaptive quality fallback for overloaded devices.
+    private static final int LOAD_WINDOW_BLOCKS = 48;
+    private static final double LOAD_LIMIT = 0.75d;
+    private volatile boolean droppedByAuto;
+    private volatile int autoDrops;
+    private int loadWindowBlocks;
+    private long loadWindowNanos;
+    private int slowLoadWindows;
+    private int lastUnderrunCount;
 
     public SynthEngine(Context context) throws IOException {
         if (context == null) throw new IllegalArgumentException("Context must not be null");
@@ -117,9 +126,23 @@ public final class SynthEngine implements AutoCloseable {
         synchronized (stateLock) {
             long nativeDuration;
             synchronized (synthLock) {
+                // MidiOke restores high quality on a new song after an automatic
+                // fallback, but limits repeated restore/drop cycles.
+                if (droppedByAuto && autoDrops < 2) {
+                    droppedByAuto = false;
+                    try { synth.setHighQuality(true); } catch (Throwable ignored) { }
+                }
                 nativeDuration = synth.loadEvents(song.getEventTimes(), song.getEventData(), song.getDurationMs());
                 // MidiOke sets the song's melody/guide channel after loading events.
                 synth.setGuideChannel(song.getMelodyChannel());
+            }
+            loadWindowBlocks = 0;
+            loadWindowNanos = 0L;
+            slowLoadWindows = 0;
+            AudioTrack currentTrack = audioTrack;
+            if (currentTrack != null) {
+                try { lastUnderrunCount = currentTrack.getUnderrunCount(); }
+                catch (RuntimeException ignored) { lastUnderrunCount = 0; }
             }
             currentSong = song;
             durationMs = nativeDuration > 0L
@@ -411,11 +434,14 @@ public final class SynthEngine implements AutoCloseable {
             }
             if (released.get()) break;
             try {
+                long renderStartedNs = System.nanoTime();
                 synchronized (synthLock) {
                     synth.render(pcm, FRAMES_PER_BLOCK);
                 }
+                long renderElapsedNs = Math.max(0L, System.nanoTime() - renderStartedNs);
                 AudioTrack track = audioTrack;
                 if (track == null || !playing) continue;
+                checkRenderLoad(track, renderElapsedNs);
                 if (!writePcmBlock(track, pcm)) {
                     if (!released.get()) pause();
                     continue;
@@ -430,6 +456,48 @@ public final class SynthEngine implements AutoCloseable {
             } catch (Throwable error) {
                 pause();
             }
+        }
+    }
+
+    /**
+     * Mirrors MidiOke's 48-block load window and underrun-triggered quality
+     * fallback. It only lowers native quality when the engine reports that
+     * high-quality mode is active; a new song may restore it, up to twice.
+     */
+    private void checkRenderLoad(AudioTrack track, long renderElapsedNs) {
+        loadWindowBlocks++;
+        loadWindowNanos += renderElapsedNs;
+        if (loadWindowBlocks < LOAD_WINDOW_BLOCKS) return;
+
+        double averageRenderMs = (loadWindowNanos / 1_000_000.0d) / loadWindowBlocks;
+        double blockDurationMs = (FRAMES_PER_BLOCK * 1000.0d) / Math.max(1, trackRate);
+        int underruns;
+        try {
+            underruns = track.getUnderrunCount();
+        } catch (RuntimeException ignored) {
+            underruns = lastUnderrunCount;
+        }
+        boolean newUnderrun = underruns > lastUnderrunCount;
+        lastUnderrunCount = underruns;
+        loadWindowBlocks = 0;
+        loadWindowNanos = 0L;
+
+        if (averageRenderMs > blockDurationMs * LOAD_LIMIT) slowLoadWindows++;
+        else slowLoadWindows = 0;
+
+        if ((newUnderrun || slowLoadWindows >= 2) && !droppedByAuto) {
+            synchronized (synthLock) {
+                try {
+                    if (synth.isHighQuality()) {
+                        synth.setHighQuality(false);
+                        droppedByAuto = true;
+                        autoDrops++;
+                    }
+                } catch (Throwable ignored) {
+                    // Keep playback alive if this native quality query is unavailable.
+                }
+            }
+            slowLoadWindows = 0;
         }
     }
 
