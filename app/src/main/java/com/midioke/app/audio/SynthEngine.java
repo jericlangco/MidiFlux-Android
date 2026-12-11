@@ -115,13 +115,15 @@ public final class SynthEngine implements AutoCloseable {
         if (song == null) throw new IllegalArgumentException("Parsed song must not be null");
         pause();
         synchronized (stateLock) {
+            long nativeDuration;
             synchronized (synthLock) {
-                synth.loadEvents(song.getEventTimes(), song.getEventData(), song.getDurationMs());
+                nativeDuration = synth.loadEvents(song.getEventTimes(), song.getEventData(), song.getDurationMs());
                 // MidiOke sets the song's melody/guide channel after loading events.
                 synth.setGuideChannel(song.getMelodyChannel());
             }
             currentSong = song;
-            durationMs = Math.max(0L, song.getDurationMs());
+            durationMs = nativeDuration > 0L
+                    ? nativeDuration : Math.max(0L, song.getDurationMs());
             if (audioTrack != null) {
                 try {
                     audioTrack.pause();
