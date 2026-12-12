@@ -211,6 +211,45 @@ class MainActivity : ComponentActivity() {
     }
 
 
+    /**
+     * Initializes the recovered MidiOke v3.4.2 synthesizer with the bundled SoundFont.
+     * The native engine reads the SoundFont from a filesystem path, not directly from APK assets.
+     */
+    private fun createSynthEngine(): SynthEngine {
+        val player = SynthEngine(applicationContext)
+        try {
+            val directory = java.io.File(filesDir, "soundfonts")
+            if (!directory.exists() && !directory.mkdirs()) {
+                throw java.io.IOException("Could not create private SoundFont directory")
+            }
+
+            val soundFont = java.io.File(directory, "Classic_Karaoke.sf2")
+            if (!soundFont.isFile || soundFont.length() <= 0L) {
+                val temporary = java.io.File(directory, "Classic_Karaoke.sf2.part")
+                assets.open("soundfonts/Classic_Karaoke.sf2").use { input ->
+                    java.io.FileOutputStream(temporary).use { output ->
+                        input.copyTo(output)
+                        output.fd.sync()
+                    }
+                }
+                if (soundFont.exists() && !soundFont.delete()) {
+                    throw java.io.IOException("Could not replace the bundled SoundFont")
+                }
+                if (!temporary.renameTo(soundFont)) {
+                    throw java.io.IOException("Could not install the bundled SoundFont")
+                }
+            }
+
+            if (!player.loadSoundFont(soundFont.absolutePath)) {
+                throw java.io.IOException("MidiOke native engine rejected Classic_Karaoke.sf2")
+            }
+            return player
+        } catch (error: Throwable) {
+            player.release()
+            throw error
+        }
+    }
+
     private fun applySavedVocalSettings(player: SynthEngine) {
         val prefs = getSharedPreferences("midiflux_vocal_settings", MODE_PRIVATE)
         val path = prefs.getString("vocal_path", null)
@@ -902,7 +941,7 @@ class MainActivity : ComponentActivity() {
         worker.execute {
             try {
                 val parsed = MidiParser.INSTANCE.parse(library.read(entry), true)
-                val player = engine ?: SynthEngine(applicationContext).also { created ->
+                val player = engine ?: createSynthEngine().also { created ->
                     created.setOnEnded { runOnUiThread { playButton?.text = "Play" } }
                     engine = created
                     applySavedVocalSettings(created)
@@ -936,7 +975,7 @@ class MainActivity : ComponentActivity() {
                 val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IllegalStateException("Could not open the selected file")
                 val parsed = MidiParser.INSTANCE.parse(bytes, true)
-                val player = engine ?: SynthEngine(applicationContext).also { created ->
+                val player = engine ?: createSynthEngine().also { created ->
                     created.setOnEnded {
                         runOnUiThread { playButton?.text = "Play" }
                     }
