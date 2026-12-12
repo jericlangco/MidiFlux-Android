@@ -1056,7 +1056,7 @@ public final class SynthEngine {
 
     private static final boolean loop$pump(Ref.BooleanRef booleanRef, SynthEngine synthEngine, Ref.LongRef longRef, Ref.IntRef intRef, short[] sArr, short[] sArr2, int i, Ref.BooleanRef booleanRef2, Ref.IntRef intRef2, Ref.BooleanRef booleanRef3, Ref.LongRef longRef2, AudioTrack audioTrack, boolean z) {
         boolean z2;
-        int iWrite;
+        int iWrite = -1;
         if (!booleanRef.element) {
             if (z) {
                 long jNanoTime = System.nanoTime();
