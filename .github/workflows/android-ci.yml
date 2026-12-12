@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -69,9 +69,16 @@ jobs:
           unzip -Z1 "$APK" | grep -Fx "assets/soundfonts/Classic_Karaoke.sf2"
           unzip -Z1 "$APK" | grep -Fx "classes.dex"
 
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: MidiFlux-native-engine-smoke-test
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+      - name: Publish test APK as a GitHub Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          TAG="midiflux-test-${GITHUB_RUN_ID}"
+          gh release create "$TAG" "$APK" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "MidiFlux Native Engine Test Build #${GITHUB_RUN_NUMBER}" \
+            --notes "Automated test build containing the recovered MidiOke v3.4.2 native audio engine and Classic Karaoke SoundFont. This is a test build, not a production release." \
+            --prerelease
