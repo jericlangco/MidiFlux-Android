@@ -1,0 +1,85 @@
+
+name: MidiFlux Toolchain Verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Inspect Cloud Android Toolchain
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Check Java
+        run: |
+          echo "===== JAVA ====="
+          java -version
+          javac -version
+          echo "JAVA_HOME=${JAVA_HOME:-not set}"
+
+      - name: Check Android SDK environment
+        run: |
+          echo "===== ANDROID SDK ====="
+          echo "ANDROID_HOME=${ANDROID_HOME:-not set}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-not set}"
+
+          if [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME" ]; then
+            echo "Android SDK directory exists."
+            ls -la "$ANDROID_HOME"
+          elif [ -n "${ANDROID_SDK_ROOT:-}" ] && [ -d "$ANDROID_SDK_ROOT" ]; then
+            echo "Android SDK root exists."
+            ls -la "$ANDROID_SDK_ROOT"
+          else
+            echo "Android SDK directory not found."
+          fi
+
+      - name: Locate Android Build Tools
+        run: |
+          echo "===== BUILD TOOLS ====="
+
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+
+          if [ -n "$SDK" ] && [ -d "$SDK/build-tools" ]; then
+            ls -la "$SDK/build-tools"
+
+            for tool in apksigner zipalign aapt2 d8; do
+              echo "----- $tool -----"
+              find "$SDK/build-tools" -type f -name "$tool" -print
+            done
+          else
+            echo "Android build-tools directory unavailable."
+          fi
+
+      - name: Check APK utilities
+        run: |
+          echo "===== APK UTILITIES ====="
+
+          for tool in apktool smali baksmali; do
+            if command -v "$tool" >/dev/null 2>&1; then
+              echo "$tool: $(command -v "$tool")"
+            else
+              echo "$tool: NOT INSTALLED"
+            fi
+          done
+
+      - name: Check supporting utilities
+        run: |
+          echo "===== SUPPORT UTILITIES ====="
+
+          for tool in curl unzip sha256sum python3; do
+            if command -v "$tool" >/dev/null 2>&1; then
+              echo "$tool: $(command -v "$tool")"
+            else
+              echo "$tool: NOT INSTALLED"
+            fi
+          done
+
+      - name: System information
+        run: |
+          echo "===== SYSTEM ====="
+          uname -a
+          df -h .
+          echo "===== VERIFICATION COMPLETE ====="
