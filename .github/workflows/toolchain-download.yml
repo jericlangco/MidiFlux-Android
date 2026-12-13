@@ -1,5 +1,4 @@
-
-name: MidiFlux Official Toolchain Download
+name: MidiFlux Complete Toolchain Download
 
 on:
   workflow_dispatch:
@@ -9,12 +8,17 @@ permissions:
 
 jobs:
   tools:
-    name: Download and Verify Official Tools
+    name: Download, Verify, and Package Tools
     runs-on: ubuntu-24.04
 
     steps:
-      - name: Check Java
-        run: java -version
+      - name: Check Java and Android SDK
+        run: |
+          set -e
+          java -version
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          test -d "$ANDROID_HOME/build-tools/36.0.0"
+          test -d "$ANDROID_HOME/platforms"
 
       - name: Prepare directory
         run: mkdir -p toolchain
@@ -24,7 +28,6 @@ jobs:
           set -e
           URL="https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar"
           EXPECTED="dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423"
-
           curl -fL "$URL" -o toolchain/apktool.jar
           echo "$EXPECTED  toolchain/apktool.jar" | sha256sum -c -
 
@@ -33,7 +36,6 @@ jobs:
           set -e
           URL="https://github.com/baksmali/smali/releases/download/3.0.10/smali-3.0.10-fat-release.jar"
           EXPECTED="32fa0e88a6c397b3922201adf5f3e534fbaed5a663c71d0c558c3ddce0af844a"
-
           curl -fL "$URL" -o toolchain/smali.jar
           echo "$EXPECTED  toolchain/smali.jar" | sha256sum -c -
 
@@ -42,18 +44,53 @@ jobs:
           set -e
           URL="https://github.com/baksmali/smali/releases/download/3.0.10/baksmali-3.0.10-fat-release.jar"
           EXPECTED="37ae4a41a8886e15c20b8362fa4250f96bbdb55e1a608199ad8b5dff068b588f"
-
           curl -fL "$URL" -o toolchain/baksmali.jar
           echo "$EXPECTED  toolchain/baksmali.jar" | sha256sum -c -
 
-      - name: Test Apktool
-        run: java -jar toolchain/apktool.jar --version
+      - name: Test Java tools
+        run: |
+          set -e
+          java -jar toolchain/apktool.jar --version
+          java -jar toolchain/smali.jar --help >/dev/null
+          java -jar toolchain/baksmali.jar --help >/dev/null
+          echo "Apktool, Smali, and Baksmali tests passed."
 
-      - name: Test Smali
-        run: java -jar toolchain/smali.jar --help
+      - name: Package Android Build Tools
+        run: |
+          set -e
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p toolchain/android-build-tools-36.0.0
+          cp -a "$BUILD_TOOLS/." toolchain/android-build-tools-36.0.0/
 
-      - name: Test Baksmali
-        run: java -jar toolchain/baksmali.jar --help
+          for tool in apksigner zipalign aapt2 d8; do
+            test -e "toolchain/android-build-tools-36.0.0/$tool"
+          done
+
+          chmod +x toolchain/android-build-tools-36.0.0/apksigner
+          chmod +x toolchain/android-build-tools-36.0.0/zipalign
+          chmod +x toolchain/android-build-tools-36.0.0/aapt2
+          chmod +x toolchain/android-build-tools-36.0.0/d8
+
+          echo "Android Build Tools 36.0.0 packaged."
+          toolchain/android-build-tools-36.0.0/apksigner version
+          toolchain/android-build-tools-36.0.0/aapt2 version
+          toolchain/android-build-tools-36.0.0/d8 --version
+
+      - name: Package Android platform android.jar
+        run: |
+          set -e
+          PLATFORM_JAR=""
+          for candidate in "$ANDROID_HOME"/platforms/android-*/android.jar; do
+            if [ -f "$candidate" ]; then
+              PLATFORM_JAR="$candidate"
+            fi
+          done
+
+          test -n "$PLATFORM_JAR"
+          mkdir -p toolchain/android-platform
+          cp "$PLATFORM_JAR" toolchain/android-platform/android.jar
+          echo "Packaged: $PLATFORM_JAR"
+          sha256sum toolchain/android-platform/android.jar
 
       - name: Record tool versions and hashes
         run: |
@@ -64,21 +101,28 @@ jobs:
             echo "APKTOOL"
             java -jar toolchain/apktool.jar --version
             echo
-            echo "SMALI SHA256"
+            echo "ANDROID BUILD TOOLS"
+            toolchain/android-build-tools-36.0.0/apksigner version
+            toolchain/android-build-tools-36.0.0/aapt2 version
+            toolchain/android-build-tools-36.0.0/d8 --version
+            echo
+            echo "SMALI"
             sha256sum toolchain/smali.jar
             echo
-            echo "BAKSMALI SHA256"
+            echo "BAKSMALI"
             sha256sum toolchain/baksmali.jar
             echo
-            echo "ALL TOOL HASHES"
+            echo "ANDROID PLATFORM"
+            sha256sum toolchain/android-platform/android.jar
+            echo
+            echo "JAR HASHES"
             sha256sum toolchain/*.jar
           } > toolchain/TOOLCHAIN-VERIFICATION.txt
-
           cat toolchain/TOOLCHAIN-VERIFICATION.txt
 
-      - name: Upload verified tools
+      - name: Upload complete verified toolchain
         uses: actions/upload-artifact@v4
         with:
-          name: MidiFlux-Verified-Toolchain
+          name: MidiFlux-Complete-Verified-Toolchain
           path: toolchain/
           retention-days: 7
