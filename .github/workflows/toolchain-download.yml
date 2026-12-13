@@ -1,0 +1,84 @@
+
+name: MidiFlux Official Toolchain Download
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tools:
+    name: Download and Verify Official Tools
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Check Java
+        run: java -version
+
+      - name: Prepare directory
+        run: mkdir -p toolchain
+
+      - name: Download and verify Apktool
+        run: |
+          set -e
+          URL="https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar"
+          EXPECTED="dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423"
+
+          curl -fL "$URL" -o toolchain/apktool.jar
+          echo "$EXPECTED  toolchain/apktool.jar" | sha256sum -c -
+
+      - name: Download and verify Smali
+        run: |
+          set -e
+          URL="https://github.com/baksmali/smali/releases/download/v3.0.10/smali-3.0.10-fat-release.jar"
+          EXPECTED="32fa0e88a6c397b3922201adf5f3e534fbaed5a663c71d0c558c3ddce0af844a"
+
+          curl -fL "$URL" -o toolchain/smali.jar
+          echo "$EXPECTED  toolchain/smali.jar" | sha256sum -c -
+
+      - name: Download and verify Baksmali
+        run: |
+          set -e
+          URL="https://github.com/baksmali/smali/releases/download/v3.0.10/baksmali-3.0.10-fat-release.jar"
+          EXPECTED="37ae4a41a8886e15c20b8362fa4250f96bbdb55e1a608199ad8b5dff068b588f"
+
+          curl -fL "$URL" -o toolchain/baksmali.jar
+          echo "$EXPECTED  toolchain/baksmali.jar" | sha256sum -c -
+
+      - name: Test Apktool
+        run: java -jar toolchain/apktool.jar --version
+
+      - name: Test Smali
+        run: java -jar toolchain/smali.jar --help
+
+      - name: Test Baksmali
+        run: java -jar toolchain/baksmali.jar --help
+
+      - name: Record tool versions and hashes
+        run: |
+          {
+            echo "JAVA"
+            java -version 2>&1
+            echo
+            echo "APKTOOL"
+            java -jar toolchain/apktool.jar --version
+            echo
+            echo "SMALI"
+            sha256sum toolchain/smali.jar
+            echo
+            echo "BAKSMALI"
+            sha256sum toolchain/baksmali.jar
+            echo
+            echo "ALL TOOL HASHES"
+            sha256sum toolchain/*.jar
+          } > toolchain/TOOLCHAIN-VERIFICATION.txt
+
+          cat toolchain/TOOLCHAIN-VERIFICATION.txt
+
+      - name: Upload verified tools
+        uses: actions/upload-artifact@v4
+        with:
+          name: MidiFlux-Verified-Toolchain
+          path: toolchain/
+          retention-days: 7
