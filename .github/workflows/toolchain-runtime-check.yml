@@ -1,0 +1,102 @@
+
+name: MidiFlux Runtime Toolchain Check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify Android Tools and Maven Access
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Check Java
+        run: |
+          echo "===== JAVA ====="
+          java -version
+          javac -version
+
+      - name: Select Android Build Tools
+        id: sdk
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          echo "SDK=$SDK"
+
+          VERSION="36.0.0"
+          BT="$SDK/build-tools/$VERSION"
+
+          if [ ! -d "$BT" ]; then
+            echo "Build Tools $VERSION not found"
+            exit 1
+          fi
+
+          echo "BT=$BT" >> "$GITHUB_ENV"
+          echo "Selected Build Tools: $VERSION"
+
+      - name: Verify apksigner
+        run: |
+          echo "===== APKSIGNER ====="
+          "$BT/apksigner" version
+
+      - name: Verify zipalign
+        run: |
+          echo "===== ZIPALIGN ====="
+          "$BT/zipalign" -h 2>&1 | head -20 || true
+
+      - name: Verify aapt2
+        run: |
+          echo "===== AAPT2 ====="
+          "$BT/aapt2" version
+
+      - name: Verify d8
+        run: |
+          echo "===== D8 ====="
+          "$BT/d8" --version
+
+      - name: Check Maven Central connectivity
+        continue-on-error: true
+        run: |
+          echo "===== MAVEN CENTRAL ====="
+
+          for URL in \
+            "https://repo.maven.apache.org/maven2/" \
+            "https://repo1.maven.org/maven2/"; do
+
+            echo "Testing: $URL"
+
+            curl -sSIL \
+              --connect-timeout 15 \
+              --max-time 30 \
+              "$URL" \
+              -o /tmp/maven-headers.txt \
+              -w "HTTP STATUS: %{http_code}\n" \
+              || echo "Connection failed"
+
+            cat /tmp/maven-headers.txt 2>/dev/null || true
+            echo "-------------------------"
+          done
+
+      - name: Check required utility availability
+        run: |
+          echo "===== APKTOOL / SMALI ====="
+
+          for TOOL in apktool smali baksmali; do
+            if command -v "$TOOL" >/dev/null 2>&1; then
+              echo "$TOOL: INSTALLED"
+              command -v "$TOOL"
+            else
+              echo "$TOOL: NOT INSTALLED"
+            fi
+          done
+
+      - name: Verification summary
+        if: always()
+        run: |
+          echo "===== VERIFICATION FINISHED ====="
+          echo "Runner: $(uname -a)"
+          echo "Java: $(java -version 2>&1 | head -1)"
+          echo "Android Build Tools: 36.0.0"
+          echo "No APK modifications performed."
