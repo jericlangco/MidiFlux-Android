@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   tools:
@@ -120,9 +120,42 @@ jobs:
           } > toolchain/TOOLCHAIN-VERIFICATION.txt
           cat toolchain/TOOLCHAIN-VERIFICATION.txt
 
-      - name: Upload complete verified toolchain
+      - name: Create downloadable ZIP and checksum
+        run: |
+          set -e
+          cd toolchain
+          zip -qr ../MidiFlux-Complete-Verified-Toolchain.zip .
+          cd ..
+          sha256sum MidiFlux-Complete-Verified-Toolchain.zip | tee MidiFlux-Complete-Verified-Toolchain.zip.sha256
+          ls -lh MidiFlux-Complete-Verified-Toolchain.zip MidiFlux-Complete-Verified-Toolchain.zip.sha256
+
+      - name: Upload complete verified toolchain as public GitHub Release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: midiflux-toolchain-2026-12-13
+          name: MidiFlux Verified Toolchain - 2026-12-13
+          body: |
+            Verified Android APK recovery toolchain for the MidiFlux project.
+
+            Includes Apktool, Smali, Baksmali, Android Build Tools 36.0.0
+            (apksigner, zipalign, aapt2, d8), Android android.jar, and
+            TOOLCHAIN-VERIFICATION.txt.
+
+            Verify the ZIP using the accompanying SHA-256 file before extraction.
+            This release contains tools only; it does not contain or modify any APK.
+          files: |
+            MidiFlux-Complete-Verified-Toolchain.zip
+            MidiFlux-Complete-Verified-Toolchain.zip.sha256
+          draft: false
+          prerelease: true
+          fail_on_unmatched_files: true
+
+      - name: Keep Actions artifact backup
         uses: actions/upload-artifact@v4
         with:
           name: MidiFlux-Complete-Verified-Toolchain
-          path: toolchain/
+          path: |
+            MidiFlux-Complete-Verified-Toolchain.zip
+            MidiFlux-Complete-Verified-Toolchain.zip.sha256
+            toolchain/TOOLCHAIN-VERIFICATION.txt
           retention-days: 7
